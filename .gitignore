@@ -1,0 +1,19 @@
+# Build results
+bin/
+obj/
+dist/*.pdb
+
+# Visual Studio / IDE
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.idea/
+
+# Backup files
+*.bak*
+
+# Test results
+TestResults/
+coverage/

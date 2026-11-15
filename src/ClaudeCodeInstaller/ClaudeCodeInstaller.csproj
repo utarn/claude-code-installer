@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>ClaudeCodeInstaller</AssemblyName>
+    <RootNamespace>ClaudeCodeInstaller</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+
+    <!-- Single-file self-contained publish defaults -->
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>embedded</DebugType>
+
+    <!-- Assembly metadata -->
+    <Version>1.0.0</Version>
+    <Product>Claude Code Auto-Installer</Product>
+    <Company>NEW TECHNOLOGY INFORMATION CO., LTD.</Company>
+    <Description>Automated installer and configurator for Claude Code on Windows.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ClaudeCodeInstaller.Tests" />
+  </ItemGroup>
+
+  <Target Name="CopyExeConfigAfterBuild" AfterTargets="Build">
+    <Copy
+      SourceFiles="$(MSBuildProjectDirectory)\App.config"
+      DestinationFiles="$(OutputPath)$(AssemblyName).exe.config"
+      SkipUnchangedFiles="false" />
+  </Target>
+
+  <Target Name="CopyExeConfigAfterPublish" AfterTargets="Publish">
+    <Copy
+      SourceFiles="$(MSBuildProjectDirectory)\App.config"
+      DestinationFiles="$(PublishDir)$(AssemblyName).exe.config"
+      SkipUnchangedFiles="false" />
+    <Delete
+      Files="$(PublishDir)$(AssemblyName).dll.config"
+      Condition="Exists('$(PublishDir)$(AssemblyName).dll.config')" />
+  </Target>
+
+</Project>
