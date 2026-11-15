@@ -1,0 +1,80 @@
+name: Release
+
+# Only tag pushes trigger a release. Do NOT add pull_request/issue triggers here:
+# this workflow runs on a self-hosted runner, and a public repository must never
+# let fork-controlled code execute on that machine.
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and publish unsigned installer
+    runs-on: [self-hosted, windows, x64, claude-installer]
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout tagged commit
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+
+      - name: Verify .NET 10 SDK
+        shell: pwsh
+        run: |
+          $sdk = dotnet --list-sdks | Where-Object { $_ -match '^10\.' }
+          if (-not $sdk) {
+              throw "The .NET 10 SDK is required on this runner but was not found."
+          }
+          $sdk
+
+      - name: Build and test
+        shell: pwsh
+        run: ./build-and-sign.ps1 -Configuration Release -Runtime win-x64 -SkipSign
+
+      - name: Verify artifacts
+        shell: pwsh
+        run: |
+          $artifacts = @(
+              "dist/ClaudeCodeInstaller.exe",
+              "dist/ClaudeCodeInstaller.exe.config"
+          )
+          foreach ($artifact in $artifacts) {
+              if (-not (Test-Path -LiteralPath $artifact -PathType Leaf)) {
+                  throw "Expected release artifact is missing: $artifact"
+              }
+          }
+          Get-ChildItem -LiteralPath dist | Select-Object Name, Length
+          Write-Host "SHA-256: $((Get-FileHash -LiteralPath dist/ClaudeCodeInstaller.exe -Algorithm SHA256).Hash)"
+
+      - name: Publish GitHub release with assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $assets = @(
+              "dist/ClaudeCodeInstaller.exe",
+              "dist/ClaudeCodeInstaller.exe.config"
+          )
+
+          gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -eq 0) {
+              Write-Host "Release $tag already exists; uploading assets with --clobber."
+              gh release upload $tag @assets --repo $env:GITHUB_REPOSITORY --clobber
+          }
+          else {
+              gh release create $tag @assets --repo $env:GITHUB_REPOSITORY --title $tag --generate-notes
+          }
+
+          if ($LASTEXITCODE -ne 0) {
+              throw "Failed to publish release assets for tag $tag."
+          }
