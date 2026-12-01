@@ -44,17 +44,12 @@ public sealed class ConfigLoaderTests
             {
                 Assert.Equal("done", mp.Name);
                 Assert.Equal("handgemacht-ai/done", mp.Repo);
-            },
-            mp =>
-            {
-                Assert.Equal("brightdata-plugins", mp.Name);
-                Assert.Equal("brightdata/skills", mp.Repo);
             });
 
         Assert.Equal(14, config.EnabledPlugins.Count);
         Assert.Contains("utarn-skills@utarn", config.EnabledPlugins);
         Assert.Contains("done@done", config.EnabledPlugins);
-        Assert.Contains("brightdata-plugin@brightdata-plugins", config.EnabledPlugins);
+        Assert.Contains("brightdata-plugin@claude-plugins-official", config.EnabledPlugins);
         Assert.Contains("csharp-lsp@claude-plugins-official", config.EnabledPlugins);
 
         Assert.Equal(12, config.DisabledPlugins.Count);
@@ -171,7 +166,7 @@ public sealed class ConfigLoaderTests
         Assert.True(config.InstallGit);
         Assert.True(config.InstallPowerShell7);
         Assert.True(config.InstallClaudeCode);
-        Assert.Equal(3, config.Marketplaces.Count);
+        Assert.Equal(2, config.Marketplaces.Count);
         Assert.Equal(14, config.EnabledPlugins.Count);
     }
 
@@ -259,6 +254,7 @@ public sealed class ConfigLoaderTests
             "--unattended",
             "--update-only",
             "--skip-prereqs",
+            "--wsl-distro", "Ubuntu-24.04",
             "--generate-config", generatedTarget
         ];
 
@@ -276,6 +272,9 @@ public sealed class ConfigLoaderTests
         Assert.True(config.Unattended);
         Assert.True(config.UpdateOnly);
         Assert.True(config.SkipPrereqs);
+        Assert.True(config.InstallWsl);
+        Assert.True(config.InstallUbuntuWsl);
+        Assert.Equal("Ubuntu-24.04", config.WslDistroName);
         Assert.Equal(generatedTarget, config.GenerateConfigPath);
     }
 

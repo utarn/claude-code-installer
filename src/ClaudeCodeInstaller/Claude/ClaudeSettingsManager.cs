@@ -520,7 +520,7 @@ public sealed class ClaudeSettingsManager
         }
     }
 
-    private static void SeedMarkdownFile(string targetPath, string content)
+    private void SeedMarkdownFile(string targetPath, string content)
     {
         string? parentDir = Path.GetDirectoryName(targetPath);
         if (!string.IsNullOrWhiteSpace(parentDir))
@@ -533,19 +533,37 @@ public sealed class ClaudeSettingsManager
             try
             {
                 string existing = File.ReadAllText(targetPath, Encoding.UTF8);
-                if (string.Equals(existing, content, StringComparison.Ordinal))
+                if (string.Equals(NormalizeLineEndings(existing), NormalizeLineEndings(content), StringComparison.Ordinal))
                 {
                     return;
                 }
             }
             catch
             {
-                // Proceed to rewrite if reading failed.
+                // Proceed to backup and rewrite if reading failed.
+            }
+
+            try
+            {
+                Directory.CreateDirectory(BackupsDirectoryPath);
+                string relativeName = Path.GetRelativePath(ClaudeDirectoryPath, targetPath)
+                    .Replace(Path.DirectorySeparatorChar, '-')
+                    .Replace(Path.AltDirectorySeparatorChar, '-');
+                string ruleBackupPath = BuildBackupFilePath(relativeName);
+                File.Copy(targetPath, ruleBackupPath, overwrite: true);
+                ConsoleUi.WriteInfo($"Backed up existing '{targetPath}' to '{ruleBackupPath}'.");
+            }
+            catch
+            {
+                // Best-effort backup before overwriting existing rule/skill file.
             }
         }
 
         File.WriteAllText(targetPath, content, Utf8NoBom);
     }
+
+    private static string NormalizeLineEndings(string text) =>
+        text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
 
     private static void TryDeleteFile(string path)
     {

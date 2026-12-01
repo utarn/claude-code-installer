@@ -10,8 +10,10 @@ Running `ClaudeCodeInstaller.exe` executes an idempotent 5-step pipeline:
 
 1. **API Key & Credentials**
    - Resolves `ANTHROPIC_AUTH_TOKEN` from `--api-key`, `<executable>.exe.config` (`AnthropicAuthToken`), an existing `~/.claude/settings.json`, or an interactive masked console prompt (skipped automatically when `--unattended` is set).
-2. **Windows Developer Prerequisites & Terminal Profile**
-   - Installs (or upgrades in `--update-only` mode) **Git for Windows** (`Git.Git`), **PowerShell 7** (`Microsoft.PowerShell`), **Windows Terminal** (`Microsoft.WindowsTerminal`), and **Visual Studio Code** (`Microsoft.VisualStudioCode`) via `winget`, with automatic fallback to direct HTTPS silent installers if `winget` is unavailable.
+2. **Windows Developer Prerequisites, CLIs, Optional WSL & Terminal Profile**
+   - Installs (or upgrades in `--update-only` mode) **Git for Windows** (`Git.Git`), **PowerShell 7** (`Microsoft.PowerShell`), **Windows Terminal** (`Microsoft.WindowsTerminal`), **Visual Studio Code** (`Microsoft.VisualStudioCode`), **Node.js LTS** (`OpenJS.NodeJS.LTS`), **GitHub CLI** (`gh` / `GitHub.cli`), and **GitLab CLI** (`glab` / `GLab.GLab`) via `winget`, with automatic fallback to direct HTTPS silent installers/archives if `winget` is unavailable.
+   - Installs (or upgrades) the **Bright Data CLI** (`bdata`) globally via `npm install -g @brightdata/cli`.
+   - Supports optional **WSL 2** and **Ubuntu WSL** installation (`--install-wsl` / `--wsl-distro <name>` or `InstallWsl=true` in `.exe.config`).
    - Configures **Windows Terminal** (`settings.json` for both Microsoft Store/MSIX and unpackaged installs) so PowerShell 7 is the `defaultProfile`.
    - Non-destructively appends `ccc` and `cccc` shortcut functions to `Documents\PowerShell\Microsoft.PowerShell_profile.ps1`:
      - `ccc` → `claude --dangerously-skip-permissions @args`
@@ -23,13 +25,13 @@ Running `ClaudeCodeInstaller.exe` executes an idempotent 5-step pipeline:
    - Creates a timestamped backup of any existing `~/.claude/settings.json` under `~/.claude/backups/settings.json.<yyyyMMdd-HHmmss>.bak` before merging.
    - Non-destructively merges endpoint URL, auth token, timeout, Opus/Sonnet/Haiku/Subagent model routing, thinking/effort preferences, feature toggles, `permissions.deny` (preserving existing `permissions.allow` rules), `modelSettings`, `extraKnownMarketplaces`, and `enabledPlugins` into `~/.claude/settings.json`.
    - Marks onboarding complete in `~/.claude.json` (`"hasCompletedOnboarding": true`, `"installMethod": "native"`).
-   - Seeds user-level rules and documentation lookup skills under `~/.claude/`:
+   - Seeds user-level rules and documentation lookup skills under `~/.claude/` (creating timestamped backups under `~/.claude/backups/` if existing files differ in content):
      - `~/.claude/rules/context7.md` (Context7 live library documentation lookup rule)
      - `~/.claude/rules/gitlab-mr-waiting.md` (active GitLab MR/pipeline polling rule)
      - `~/.claude/rules/web-search.md` (`bdata` CLI web search rule)
      - `~/.claude/skills/find-docs/SKILL.md` (`find-docs` skill powered by `npx ctx7@latest`)
 5. **Plugin Marketplaces, `utarn-skills@utarn` & Official Claude Code Plugins**
-   - Registers configured GitHub marketplaces (`utarn/engineer-skills`, `handgemacht-ai/done`, `brightdata/skills`), runs `claude plugin marketplace update`, installs or updates `utarn-skills@utarn` first followed by all configured official and third-party plugins in `user` scope, and disables unwanted plugins listed in `DisabledPlugins`.
+   - Registers configured GitHub marketplaces (`utarn/engineer-skills`, `handgemacht-ai/done`), runs `claude plugin marketplace update`, installs or updates `utarn-skills@utarn` first followed by all configured official and third-party plugins (including `brightdata-plugin@claude-plugins-official`) in `user` scope, and disables unwanted plugins listed in `DisabledPlugins`.
 
 ---
 
@@ -105,8 +107,8 @@ All keys reside under `<configuration><appSettings>` in `ClaudeCodeInstaller.exe
 
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
-| `Marketplaces` | `semicolon list` | `utarn=utarn/engineer-skills;done=handgemacht-ai/done;brightdata-plugins=brightdata/skills` | Semicolon-separated `name=owner/repo` GitHub plugin marketplaces. |
-| `EnabledPlugins` | `csv` | `utarn-skills@utarn,done@done,pyright-lsp@claude-plugins-official,clangd-lsp@claude-plugins-official,rust-analyzer-lsp@claude-plugins-official,frontend-design@claude-plugins-official,superpowers@claude-plugins-official,playwright@claude-plugins-official,typescript-lsp@claude-plugins-official,php-lsp@claude-plugins-official,code-review@claude-plugins-official,github@claude-plugins-official,csharp-lsp@claude-plugins-official,brightdata-plugin@brightdata-plugins` | Comma-separated `plugin@marketplace` IDs installed/updated and enabled in `user` scope (`utarn-skills@utarn` runs first). |
+| `Marketplaces` | `semicolon list` | `utarn=utarn/engineer-skills;done=handgemacht-ai/done` | Semicolon-separated `name=owner/repo` GitHub plugin marketplaces. |
+| `EnabledPlugins` | `csv` | `utarn-skills@utarn,done@done,pyright-lsp@claude-plugins-official,clangd-lsp@claude-plugins-official,rust-analyzer-lsp@claude-plugins-official,frontend-design@claude-plugins-official,superpowers@claude-plugins-official,playwright@claude-plugins-official,typescript-lsp@claude-plugins-official,php-lsp@claude-plugins-official,code-review@claude-plugins-official,github@claude-plugins-official,csharp-lsp@claude-plugins-official,brightdata-plugin@claude-plugins-official` | Comma-separated `plugin@marketplace` IDs installed/updated and enabled in `user` scope (`utarn-skills@utarn` runs first). |
 | `DisabledPlugins` | `csv` | `gopls-lsp@claude-plugins-official,jdtls-lsp@claude-plugins-official,kotlin-lsp@claude-plugins-official,swift-lsp@claude-plugins-official,lua-lsp@claude-plugins-official,ruby-lsp@claude-plugins-official,liquid-lsp@claude-plugins-official,skill-creator@claude-plugins-official,claude-md-management@claude-plugins-official,code-simplifier@claude-plugins-official,feature-dev@claude-plugins-official,security-guidance@claude-plugins-official` | Comma-separated `plugin@marketplace` IDs marked `false` in `enabledPlugins` and disabled if currently active in `user` scope. |
 
 ### 5. Installation & Configuration Step Toggles
@@ -117,6 +119,14 @@ All keys reside under `<configuration><appSettings>` in `ClaudeCodeInstaller.exe
 | `InstallPowerShell7` | `bool` | `true` | Check and install/upgrade PowerShell 7 (`pwsh`). |
 | `InstallWindowsTerminal` | `bool` | `true` | Check and install/upgrade Windows Terminal (`wt`). |
 | `InstallVSCode` | `bool` | `true` | Check and install/upgrade Visual Studio Code (`code`). |
+| `InstallNodeJs` | `bool` | `true` | Check and install/upgrade Node.js LTS (`node` / `npm`). |
+| `InstallGitHubCli` | `bool` | `true` | Check and install/upgrade GitHub CLI (`gh`). |
+| `InstallGitLabCli` | `bool` | `true` | Check and install/upgrade GitLab CLI (`glab`). |
+| `InstallBrightDataCli` | `bool` | `true` | Check and install/upgrade Bright Data CLI (`bdata`) globally via `npm`. |
+| `BrightDataCliPackage` | `string` | `@brightdata/cli` | npm package installed globally for the `bdata` CLI. |
+| `InstallWsl` | `bool` | `false` | Opt-in WSL 2 platform check/installation (also enabled via `--install-wsl`). |
+| `InstallUbuntuWsl` | `bool` | `true` | When `InstallWsl=true`, install/check the configured Ubuntu WSL distribution (`--no-launch`). |
+| `WslDistroName` | `string` | `Ubuntu` | WSL distribution name passed to `wsl --install -d <name> --no-launch`. |
 | `InstallClaudeCode` | `bool` | `true` | Install or update the native Claude Code CLI (`claude`). |
 | `InstallAndUpdatePlugins` | `bool` | `true` | Register/refresh plugin marketplaces and install/update/disable configured plugins. |
 | `InstallUserRules` | `bool` | `true` | Seed user rules (`context7.md`, `gitlab-mr-waiting.md`, `web-search.md`) and `find-docs/SKILL.md`. |
@@ -144,7 +154,10 @@ Both `--option <value>` and `--option=<value>` forms are supported:
 | `--sonnet-model <model>` | Override `DefaultSonnetModel` for this run. |
 | `--haiku-model <model>` | Override `DefaultHaikuModel` for this run. |
 | `--subagent-model <model>` | Override `SubagentModel` for this run. |
-| `--skip-prereqs` | Skip Git, PowerShell 7, Windows Terminal, and VS Code checks/installations. |
+| `--skip-prereqs` | Skip developer tools & CLI checks (Git, PowerShell 7, Windows Terminal, VS Code, Node.js, `gh`, `glab`, `bdata`). |
+| `--install-wsl` | Enable WSL 2 and Ubuntu WSL installation/check (`--install-ubuntu-wsl` is an alias). |
+| `--wsl-distro <name>` | Override the WSL distribution name (default: `Ubuntu`; implies `--install-wsl`). |
+| `--skip-wsl` | Disable WSL and Ubuntu WSL installation even if enabled in `.exe.config`. |
 | `--update-only` | Refresh existing prerequisites, update Claude Code, sync plugins, and re-apply user settings. |
 | `--unattended` | Run non-interactively without console prompts or exit pause. |
 | `--dry-run` | Preview every planned action without modifying disk, user profile, or registry. |
@@ -188,15 +201,15 @@ Connect the SafeNet USB token and run `build-and-sign.ps1` (works in both `pwsh.
 .\build-and-sign.ps1
 ```
 
-### Headless / Automated Signing via PIN Environment Variable
+### Headless / Automated Signing via `ETOKEN_PIN` (Jsign PKCS#11)
 
-For automated release sessions, pass the USB token PIN at runtime via `$env:USB_TOKEN_PIN` or `-TokenPin`. The script queries the certificate's CSP provider and key container via `crypt32.dll` (`CERT_KEY_PROV_INFO`) and invokes `signtool.exe` with `/csp` and `/kc` automatically:
+For automated or non-interactive signing (matching `rus-pdf-editor`), `build-and-sign.ps1` checks `$env:ETOKEN_PIN` (or `-TokenPin`, `$env:USB_TOKEN_PIN`, or the Windows DPAPI store at `%APPDATA%\rus-pdf\etoken-pin.dpapi`). When a PIN is available, it signs via Jsign (`--storetype ETOKEN --storepass env:ETOKEN_PIN`) so the PIN never appears on a command line, and aborts immediately without retrying if signing fails so the hardware token is never locked out:
 
 ```powershell
 # Option A: Session-scoped environment variable (never commit PINs to source control!)
-$env:USB_TOKEN_PIN = Read-Host -Prompt "Enter SafeNet Token PIN"
+$env:ETOKEN_PIN = Read-Host -Prompt "Enter SafeNet eToken PIN"
 .\build-and-sign.ps1
-Remove-Item Env:\USB_TOKEN_PIN
+Remove-Item Env:\ETOKEN_PIN
 
 # Option B: Unsigned local build & test verification
 .\build-and-sign.ps1 -SkipSign
@@ -209,10 +222,13 @@ Remove-Item Env:\USB_TOKEN_PIN
 | `-Configuration` | `"Release"` | MSBuild configuration (`Release` or `Debug`). |
 | `-Runtime` | `"win-x64"` | .NET Runtime Identifier (`RID`) for self-contained publish. |
 | `-OutputDir` | `.\dist` | Output folder for `ClaudeCodeInstaller.exe` and `ClaudeCodeInstaller.exe.config`. |
-| `-CertThumbprint` | `""` (auto-discover) | Explicit SHA-1 thumbprint override. When empty, auto-discovers a valid Code Signing certificate (`EKU 1.3.6.1.5.5.7.3.3` + `HasPrivateKey`) in `CurrentUser\My` then `LocalMachine\My`. |
+| `-CertThumbprint` | `""` (auto-discover) | Explicit SHA-1 thumbprint override. When empty, auto-discovers a valid non-self-signed Code Signing certificate (`EKU 1.3.6.1.5.5.7.3.3` + `HasPrivateKey`) in `CurrentUser\My` then `LocalMachine\My`. |
 | `-CertSubjectMatch` | `""` | Optional case-insensitive substring filter on the certificate Subject. |
-| `-TokenPin` | `$env:USB_TOKEN_PIN` | Optional SafeNet USB token PIN for headless `/csp` + `/kc` signing. |
-| `-TimestampServers` | DigiCert, Sectigo, GlobalSign | Ordered RFC3161 SHA-256 timestamp server URLs with automatic failover. |
+| `-CertAlias` | `$env:CSC_ALIAS` | Optional Jsign PKCS#11 certificate alias override (defaults to the discovered certificate CN when needed). |
+| `-TokenPin` | `$env:ETOKEN_PIN` / DPAPI | Optional SafeNet eToken PIN (falls back to `$env:USB_TOKEN_PIN`, then `%APPDATA%\rus-pdf\etoken-pin.dpapi`). |
+| `-PinDpapiPath` | `%APPDATA%\rus-pdf\etoken-pin.dpapi` | Path to the Windows DPAPI-encrypted eToken PIN file. |
+| `-JsignJar` | `$env:JSIGN_JAR` | Optional explicit path to `jsign-7.6.jar` (auto-discovered or downloaded with SHA-256 verification). |
+| `-TimestampServers` | DigiCert, Sectigo, GlobalSign | Ordered RFC3161 SHA-256 timestamp server URLs (timestamp-only failover if primary signing succeeded). |
 | `-SkipTests` | `$false` | Skip running `dotnet test` prior to publishing. |
 | `-SkipSign` | `$false` | Build and publish without Authenticode signing. |
 

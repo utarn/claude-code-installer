@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -72,6 +73,32 @@ public static class ConsoleUi
     }
 
     /// <summary>
+    /// Resolves the installer display version from assembly metadata (e.g. stamped from a Git tag during publish).
+    /// </summary>
+    public static string GetAppVersion()
+    {
+        Assembly assembly = typeof(ConsoleUi).Assembly;
+        string? informational = assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()
+            ?.InformationalVersion;
+
+        if (!string.IsNullOrWhiteSpace(informational))
+        {
+            int plusIndex = informational.IndexOf('+');
+            string clean = plusIndex >= 0 ? informational[..plusIndex] : informational;
+            if (!string.IsNullOrWhiteSpace(clean))
+            {
+                return clean.Trim();
+            }
+        }
+
+        Version? asmVersion = assembly.GetName().Version;
+        return asmVersion is not null
+            ? $"{asmVersion.Major}.{asmVersion.Minor}.{asmVersion.Build}"
+            : "1.0.0";
+    }
+
+    /// <summary>
     /// Writes the application header banner.
     /// </summary>
     public static void WriteBanner(string? subtitle = null)
@@ -81,7 +108,7 @@ public static class ConsoleUi
         const string border = "================================================================";
         Console.WriteLine();
         Console.WriteLine(Style(border, AnsiBrightCyan));
-        Console.WriteLine(Style("  Claude Code Auto-Installer v1.0.0", AnsiBold + AnsiBrightCyan));
+        Console.WriteLine(Style($"  Claude Code Auto-Installer v{GetAppVersion()}", AnsiBold + AnsiBrightCyan));
         Console.WriteLine(Style("  NEW TECHNOLOGY INFORMATION CO., LTD.", AnsiDim));
         if (!string.IsNullOrWhiteSpace(subtitle))
         {

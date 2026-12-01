@@ -47,15 +47,14 @@ public sealed class PluginAndSkillsManagerTests
             Marketplaces =
             [
                 new MarketplaceDefinition("utarn", "utarn/engineer-skills"),
-                new MarketplaceDefinition("done", "handgemacht-ai/done"),
-                new MarketplaceDefinition("brightdata-plugins", "brightdata/skills")
+                new MarketplaceDefinition("done", "handgemacht-ai/done")
             ],
             EnabledPlugins =
             [
                 "done@done",
                 "superpowers@claude-plugins-official",
                 "playwright@claude-plugins-official",
-                "brightdata-plugin@brightdata-plugins",
+                "brightdata-plugin@claude-plugins-official",
                 "utarn-skills@utarn"
             ],
             DisabledPlugins =
@@ -70,7 +69,7 @@ public sealed class PluginAndSkillsManagerTests
         PluginSyncSummary summary = await manager.SyncMarketplacesAndPluginsAsync(config, FakeClaudeExe);
 
         Assert.Empty(summary.Warnings);
-        Assert.Equal(3, summary.MarketplacesAddedOrChecked);
+        Assert.Equal(2, summary.MarketplacesAddedOrChecked);
         Assert.True(summary.MarketplacesUpdated);
 
         // Installed in user scope: utarn-skills@utarn (missing), playwright (was local-only), brightdata-plugin (missing)
@@ -78,7 +77,7 @@ public sealed class PluginAndSkillsManagerTests
             [
                 "utarn-skills@utarn",
                 "playwright@claude-plugins-official",
-                "brightdata-plugin@brightdata-plugins"
+                "brightdata-plugin@claude-plugins-official"
             ],
             summary.InstalledPlugins);
 
@@ -95,10 +94,9 @@ public sealed class PluginAndSkillsManagerTests
 
         IReadOnlyList<RecordedProcessCall> calls = runner.Calls;
 
-        // 1. Verify all 3 missing marketplaces were added with --scope user
+        // 1. Verify both missing marketplaces were added with --scope user
         Assert.Contains(calls, c => c.Arguments.SequenceEqual(["plugin", "marketplace", "add", "utarn/engineer-skills", "--scope", "user"]));
         Assert.Contains(calls, c => c.Arguments.SequenceEqual(["plugin", "marketplace", "add", "handgemacht-ai/done", "--scope", "user"]));
-        Assert.Contains(calls, c => c.Arguments.SequenceEqual(["plugin", "marketplace", "add", "brightdata/skills", "--scope", "user"]));
 
         // 2. Verify 'claude plugin marketplace update' ran AFTER marketplace additions and BEFORE plugin install/update
         int lastMarketplaceAddIdx = calls
@@ -137,7 +135,7 @@ public sealed class PluginAndSkillsManagerTests
         Assert.Contains(calls, c => c.Arguments.SequenceEqual(["plugin", "install", "playwright@claude-plugins-official", "--scope", "user", "-y"]));
 
         // Missing plugin gets installed at user scope
-        Assert.Contains(calls, c => c.Arguments.SequenceEqual(["plugin", "install", "brightdata-plugin@brightdata-plugins", "--scope", "user", "-y"]));
+        Assert.Contains(calls, c => c.Arguments.SequenceEqual(["plugin", "install", "brightdata-plugin@claude-plugins-official", "--scope", "user", "-y"]));
 
         // Configured disabled plugins
         Assert.Contains(calls, c => c.Arguments.SequenceEqual(["plugin", "disable", "gopls-lsp@claude-plugins-official", "--scope", "user"]));
@@ -160,8 +158,6 @@ public sealed class PluginAndSkillsManagerTests
                 Configured marketplaces:
                   ❯ utarn
                     Source: GitHub (utarn/engineer-skills)
-                  ❯ done
-                    Source: GitHub (handgemacht-ai/done)
                 """,
                 string.Empty));
 
@@ -178,10 +174,9 @@ public sealed class PluginAndSkillsManagerTests
         var manager = new PluginAndSkillsManager(runner, temp.UserProfilePath);
         PluginSyncSummary summary = await manager.SyncMarketplacesAndPluginsAsync(config, FakeClaudeExe);
 
-        Assert.Equal(3, summary.MarketplacesAddedOrChecked);
+        Assert.Equal(2, summary.MarketplacesAddedOrChecked);
         Assert.DoesNotContain(runner.Calls, c => c.Arguments.SequenceEqual(["plugin", "marketplace", "add", "utarn/engineer-skills", "--scope", "user"]));
-        Assert.DoesNotContain(runner.Calls, c => c.Arguments.SequenceEqual(["plugin", "marketplace", "add", "handgemacht-ai/done", "--scope", "user"]));
-        Assert.Contains(runner.Calls, c => c.Arguments.SequenceEqual(["plugin", "marketplace", "add", "brightdata/skills", "--scope", "user"]));
+        Assert.Contains(runner.Calls, c => c.Arguments.SequenceEqual(["plugin", "marketplace", "add", "handgemacht-ai/done", "--scope", "user"]));
     }
 
     [Fact]

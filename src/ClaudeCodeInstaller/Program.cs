@@ -89,10 +89,10 @@ internal static class Program
             string apiKey = settingsManager.ResolveApiKey(config);
             summarySteps.Add(BuildApiKeyStepResult(config, apiKey, runWarnings));
 
-            // Step 2/5 — Windows Developer Tools (Git, PowerShell 7, Windows Terminal, VS Code)
+            // Step 2/5 — Windows Developer Tools, CLIs & Optional WSL
             externalCancellationToken.ThrowIfCancellationRequested();
-            ConsoleUi.WriteStep(2, 5, "Windows Developer Tools (Git, PowerShell 7, Windows Terminal, VS Code)");
-            var softwareInstaller = new SoftwareInstallerService(runner, httpClient);
+            ConsoleUi.WriteStep(2, 5, "Windows Developer Tools, CLIs & Optional WSL");
+            var softwareInstaller = new SoftwareInstallerService(runner, httpClient, localAppDataDirectory: localAppDataPath);
             IReadOnlyList<InstallStepResult> prereqResults = await softwareInstaller
                 .InstallPrerequisitesAsync(config, externalCancellationToken)
                 .ConfigureAwait(false);
@@ -103,6 +103,20 @@ internal static class Program
                 if (prereqResult.Status == InstallStatus.Failed)
                 {
                     runWarnings.Add($"{prereqResult.ComponentName}: {prereqResult.Message}");
+                }
+            }
+
+            var wslInstaller = new WslInstaller(runner);
+            IReadOnlyList<InstallStepResult> wslResults = await wslInstaller
+                .InstallOrConfigureWslAsync(config, externalCancellationToken)
+                .ConfigureAwait(false);
+
+            foreach (InstallStepResult wslResult in wslResults)
+            {
+                summarySteps.Add(wslResult);
+                if (wslResult.Status == InstallStatus.Failed)
+                {
+                    runWarnings.Add($"{wslResult.ComponentName}: {wslResult.Message}");
                 }
             }
 
@@ -225,6 +239,11 @@ internal static class Program
         if (config.SkipPrereqs)
         {
             activeFlags.Add("SKIP PREREQS");
+        }
+
+        if (config.InstallWsl)
+        {
+            activeFlags.Add($"WSL ({config.WslDistroName})");
         }
 
         if (config.Unattended)
@@ -422,6 +441,12 @@ internal static class Program
         ConsoleUi.WriteKeyValue("claude", "Start an interactive Claude Code session", keyWidth: 12);
         ConsoleUi.WriteKeyValue("ccc", "Run 'claude --dangerously-skip-permissions'", keyWidth: 12);
         ConsoleUi.WriteKeyValue("cccc", "Continue last session ('claude --dangerously-skip-permissions --continue')", keyWidth: 12);
+        ConsoleUi.WriteKeyValue("gh / glab", "Authenticate GitHub ('gh auth login') or GitLab ('glab auth login')", keyWidth: 12);
+        ConsoleUi.WriteKeyValue("bdata", "Authenticate Bright Data CLI ('bdata login')", keyWidth: 12);
+        if (config.InstallWsl && config.InstallUbuntuWsl)
+        {
+            ConsoleUi.WriteKeyValue("wsl", $"Launch Ubuntu WSL ('wsl -d {config.WslDistroName}')", keyWidth: 12);
+        }
     }
 
     private static string FormatStatusLabel(InstallStatus status) =>

@@ -76,7 +76,7 @@ public sealed class ClaudeSettingsManagerTests
         JsonObject marketplaces = settings["extraKnownMarketplaces"]!.AsObject();
         Assert.Equal("utarn/engineer-skills", marketplaces["utarn"]?["source"]?["repo"]?.GetValue<string>());
         Assert.Equal("handgemacht-ai/done", marketplaces["done"]?["source"]?["repo"]?.GetValue<string>());
-        Assert.Equal("brightdata/skills", marketplaces["brightdata-plugins"]?["source"]?["repo"]?.GetValue<string>());
+        Assert.Null(marketplaces["brightdata-plugins"]);
 
         // enabledPlugins
         JsonObject enabledPlugins = settings["enabledPlugins"]!.AsObject();
@@ -232,6 +232,40 @@ public sealed class ClaudeSettingsManagerTests
         Assert.False(File.Exists(manager.SettingsFilePath));
         Assert.False(File.Exists(manager.ClaudeJsonFilePath));
         Assert.Empty(Directory.GetFileSystemEntries(temp.UserProfilePath));
+    }
+
+    [Fact]
+    public void ApplySettingsAndRules_BacksUpCustomizedRuleBeforeOverwriteAndSkipsBackupWhenOnlyLineEndingsDiffer()
+    {
+        using var temp = new TempDirectoryScope();
+        var manager = new ClaudeSettingsManager(temp.UserProfilePath);
+        string rulesDir = Path.Combine(manager.ClaudeDirectoryPath, "rules");
+        Directory.CreateDirectory(rulesDir);
+
+        string webSearchRulePath = Path.Combine(rulesDir, "web-search.md");
+        string context7RulePath = Path.Combine(rulesDir, "context7.md");
+
+        const string customWebSearchContent = "# Custom user web-search rule\nDo not lose me.\n";
+        File.WriteAllText(webSearchRulePath, customWebSearchContent, Encoding.UTF8);
+
+        // Write context7.md with LF-only line endings matching template content
+        string lfContext7 = RuleTemplates.Context7RuleMarkdown.Replace("\r\n", "\n", StringComparison.Ordinal);
+        File.WriteAllText(context7RulePath, lfContext7, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+
+        var config = new InstallerConfig();
+        manager.ApplySettingsAndRules(config, "dummy-token-9999");
+
+        // Customized web-search.md should be backed up before overwrite
+        Assert.True(Directory.Exists(manager.BackupsDirectoryPath));
+        string[] webSearchBackups = Directory.GetFiles(manager.BackupsDirectoryPath, "rules-web-search.md.*.bak");
+        Assert.Single(webSearchBackups);
+        Assert.Equal(customWebSearchContent, File.ReadAllText(webSearchBackups[0], Encoding.UTF8));
+        Assert.Equal(RuleTemplates.WebSearchRuleMarkdown, File.ReadAllText(webSearchRulePath, Encoding.UTF8));
+
+        // Identical-content context7.md (only LF vs CRLF difference) should NOT create a backup or alter line endings
+        string[] context7Backups = Directory.GetFiles(manager.BackupsDirectoryPath, "rules-context7.md.*.bak");
+        Assert.Empty(context7Backups);
+        Assert.Equal(lfContext7, File.ReadAllText(context7RulePath, Encoding.UTF8));
     }
 
     private static void AssertUtf8WithoutBom(string filePath)

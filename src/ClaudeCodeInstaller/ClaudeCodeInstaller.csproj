@@ -18,6 +18,7 @@
 
     <!-- Assembly metadata -->
     <Version>1.0.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>Claude Code Auto-Installer</Product>
     <Company>NEW TECHNOLOGY INFORMATION CO., LTD.</Company>
     <Description>Automated installer and configurator for Claude Code on Windows.</Description>

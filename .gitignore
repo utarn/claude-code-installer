@@ -17,3 +17,6 @@ dist/*.pdb
 # Test results
 TestResults/
 coverage/
+
+# Cached signing tools
+.cache/

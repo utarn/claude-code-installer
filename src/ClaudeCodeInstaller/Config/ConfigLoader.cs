@@ -158,6 +158,14 @@ public static class ConfigLoader
         sb.AppendLine($"""    <add key="InstallPowerShell7" value="{BoolStr(DefaultValues.InstallPowerShell7)}" />""");
         sb.AppendLine($"""    <add key="InstallWindowsTerminal" value="{BoolStr(DefaultValues.InstallWindowsTerminal)}" />""");
         sb.AppendLine($"""    <add key="InstallVSCode" value="{BoolStr(DefaultValues.InstallVSCode)}" />""");
+        sb.AppendLine($"""    <add key="InstallNodeJs" value="{BoolStr(DefaultValues.InstallNodeJs)}" />""");
+        sb.AppendLine($"""    <add key="InstallGitHubCli" value="{BoolStr(DefaultValues.InstallGitHubCli)}" />""");
+        sb.AppendLine($"""    <add key="InstallGitLabCli" value="{BoolStr(DefaultValues.InstallGitLabCli)}" />""");
+        sb.AppendLine($"""    <add key="InstallBrightDataCli" value="{BoolStr(DefaultValues.InstallBrightDataCli)}" />""");
+        sb.AppendLine($"""    <add key="BrightDataCliPackage" value="{EscAttr(DefaultValues.BrightDataCliPackage)}" />""");
+        sb.AppendLine($"""    <add key="InstallWsl" value="{BoolStr(DefaultValues.InstallWsl)}" />""");
+        sb.AppendLine($"""    <add key="InstallUbuntuWsl" value="{BoolStr(DefaultValues.InstallUbuntuWsl)}" />""");
+        sb.AppendLine($"""    <add key="WslDistroName" value="{EscAttr(DefaultValues.WslDistroName)}" />""");
         sb.AppendLine($"""    <add key="InstallClaudeCode" value="{BoolStr(DefaultValues.InstallClaudeCode)}" />""");
         sb.AppendLine($"""    <add key="InstallAndUpdatePlugins" value="{BoolStr(DefaultValues.InstallAndUpdatePlugins)}" />""");
         sb.AppendLine($"""    <add key="InstallUserRules" value="{BoolStr(DefaultValues.InstallUserRules)}" />""");
@@ -177,8 +185,8 @@ public static class ConfigLoader
     /// Returns formatted CLI usage and help text.
     /// </summary>
     public static string GetHelpText() =>
-        """
-        Claude Code Auto-Installer v1.0.0
+        $"""
+        Claude Code Auto-Installer v{Utilities.ConsoleUi.GetAppVersion()}
         NEW TECHNOLOGY INFORMATION CO., LTD.
 
         Usage:
@@ -192,8 +200,11 @@ public static class ConfigLoader
           --sonnet-model <model>     Override DefaultSonnetModel
           --haiku-model <model>      Override DefaultHaikuModel
           --subagent-model <model>   Override SubagentModel
-          --skip-prereqs             Skip Git, PowerShell 7, Windows Terminal, and VS Code checks
-          --update-only              Update Claude Code, plugins, and user configuration only
+          --skip-prereqs             Skip developer tools & CLI checks (Git, PS7, WT, VS Code, Node, gh, glab, bdata)
+          --install-wsl              Enable WSL 2 and Ubuntu WSL installation/check
+          --wsl-distro <name>        Override WSL distribution name (default: Ubuntu; implies --install-wsl)
+          --skip-wsl                 Disable WSL and Ubuntu WSL installation even if enabled in .exe.config
+          --update-only              Update installed tools, Claude Code, plugins, and user configuration only
           --unattended               Run non-interactively without prompts or exit pause
           --dry-run                  Preview all actions without modifying disk or registry
           --generate-config [path]   Write a clean default .exe.config template and exit
@@ -445,6 +456,14 @@ public static class ConfigLoader
         config.InstallPowerShell7 = GetBool(settings, nameof(config.InstallPowerShell7), DefaultValues.InstallPowerShell7, warnings);
         config.InstallWindowsTerminal = GetBool(settings, nameof(config.InstallWindowsTerminal), DefaultValues.InstallWindowsTerminal, warnings);
         config.InstallVSCode = GetBool(settings, nameof(config.InstallVSCode), DefaultValues.InstallVSCode, warnings);
+        config.InstallNodeJs = GetBool(settings, nameof(config.InstallNodeJs), DefaultValues.InstallNodeJs, warnings);
+        config.InstallGitHubCli = GetBool(settings, nameof(config.InstallGitHubCli), DefaultValues.InstallGitHubCli, warnings);
+        config.InstallGitLabCli = GetBool(settings, nameof(config.InstallGitLabCli), DefaultValues.InstallGitLabCli, warnings);
+        config.InstallBrightDataCli = GetBool(settings, nameof(config.InstallBrightDataCli), DefaultValues.InstallBrightDataCli, warnings);
+        config.BrightDataCliPackage = GetNonEmptyString(settings, nameof(config.BrightDataCliPackage), DefaultValues.BrightDataCliPackage);
+        config.InstallWsl = GetBool(settings, nameof(config.InstallWsl), DefaultValues.InstallWsl, warnings);
+        config.InstallUbuntuWsl = GetBool(settings, nameof(config.InstallUbuntuWsl), DefaultValues.InstallUbuntuWsl, warnings);
+        config.WslDistroName = GetNonEmptyString(settings, nameof(config.WslDistroName), DefaultValues.WslDistroName);
         config.InstallClaudeCode = GetBool(settings, nameof(config.InstallClaudeCode), DefaultValues.InstallClaudeCode, warnings);
         config.InstallAndUpdatePlugins = GetBool(settings, nameof(config.InstallAndUpdatePlugins), DefaultValues.InstallAndUpdatePlugins, warnings);
         config.InstallUserRules = GetBool(settings, nameof(config.InstallUserRules), DefaultValues.InstallUserRules, warnings);
@@ -602,6 +621,27 @@ public static class ConfigLoader
 
                 case "--skip-prereqs":
                     config.SkipPrereqs = true;
+                    break;
+
+                case "--install-wsl":
+                case "--install-ubuntu-wsl":
+                    config.InstallWsl = true;
+                    config.InstallUbuntuWsl = true;
+                    break;
+
+                case "--wsl-distro":
+                    if (TryReadOptionValue(option, inlineValue, args, ref i, warnings, out string wslDistro) &&
+                        !string.IsNullOrWhiteSpace(wslDistro))
+                    {
+                        config.InstallWsl = true;
+                        config.InstallUbuntuWsl = true;
+                        config.WslDistroName = wslDistro.Trim();
+                    }
+                    break;
+
+                case "--skip-wsl":
+                    config.InstallWsl = false;
+                    config.InstallUbuntuWsl = false;
                     break;
 
                 case "--update-only":

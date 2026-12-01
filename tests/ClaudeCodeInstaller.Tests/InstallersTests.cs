@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text;
 using System.Text.Json.Nodes;
 using ClaudeCodeInstaller.Config;
@@ -10,23 +11,29 @@ namespace ClaudeCodeInstaller.Tests;
 public sealed class InstallersTests
 {
     [Fact]
-    public async Task SoftwareInstallerService_InstallsMissingToolsViaWinget()
+    public async Task SoftwareInstallerService_InstallsMissingToolsViaWingetAndNpm()
     {
+        using var temp = new TempDirectoryScope();
         var runner = new FakeProcessRunner()
-            .RegisterExecutable("winget.exe", @"C:\FakeWindowsApps\winget.exe");
+            .RegisterExecutable("winget.exe", @"C:\FakeWindowsApps\winget.exe")
+            .RegisterExecutable("npm", @"C:\Program Files\nodejs\npm.cmd");
 
-        var service = new SoftwareInstallerService(runner);
+        var service = new SoftwareInstallerService(runner, localAppDataDirectory: temp.LocalAppDataPath);
         var config = new InstallerConfig();
 
         IReadOnlyList<InstallStepResult> results = await service.InstallPrerequisitesAsync(config);
 
-        Assert.Equal(4, results.Count);
+        Assert.Equal(8, results.Count);
         Assert.All(results, static r => Assert.Equal(InstallStatus.Installed, r.Status));
 
         Assert.Contains(runner.Calls, c => c.Arguments.Take(3).SequenceEqual(["install", "--id", "Git.Git"]));
         Assert.Contains(runner.Calls, c => c.Arguments.Take(3).SequenceEqual(["install", "--id", "Microsoft.PowerShell"]));
         Assert.Contains(runner.Calls, c => c.Arguments.Take(3).SequenceEqual(["install", "--id", "Microsoft.WindowsTerminal"]));
         Assert.Contains(runner.Calls, c => c.Arguments.Take(3).SequenceEqual(["install", "--id", "Microsoft.VisualStudioCode"]));
+        Assert.Contains(runner.Calls, c => c.Arguments.Take(3).SequenceEqual(["install", "--id", "OpenJS.NodeJS.LTS"]));
+        Assert.Contains(runner.Calls, c => c.Arguments.Take(3).SequenceEqual(["install", "--id", "GitHub.cli"]));
+        Assert.Contains(runner.Calls, c => c.Arguments.Take(3).SequenceEqual(["install", "--id", "GLab.GLab"]));
+        Assert.Contains(runner.Calls, c => c.Arguments.SequenceEqual(["install", "-g", "@brightdata/cli"]));
     }
 
     [Fact]
@@ -35,12 +42,15 @@ public sealed class InstallersTests
         using var temp = new TempDirectoryScope();
         var runner = new FakeProcessRunner()
             .RegisterExecutable("winget.exe", @"C:\FakeWindowsApps\winget.exe")
-            .RegisterExecutable("powershell.exe", @"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe");
+            .RegisterExecutable("powershell.exe", @"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe")
+            .RegisterExecutable("npm", @"C:\Program Files\nodejs\npm.cmd");
 
         // Simulate winget failing for every package so DirectDownloadFallback is triggered
         runner.When(
             static c => c.FileName.EndsWith("winget.exe", StringComparison.OrdinalIgnoreCase),
             new ProcessResult(1, string.Empty, "Simulated winget source failure"));
+
+        byte[] fakeGlabZipBytes = CreateZipWithEntry("bin/glab.exe", [0x4D, 0x5A, 0x90, 0x00]);
 
         var httpStub = new StubHttpMessageHandler()
             .RegisterJson(
@@ -75,18 +85,49 @@ public sealed class InstallersTests
                 }
                 """)
             .RegisterBytes("https://downloads.example/wt.msixbundle", [0x50, 0x4B, 0x03, 0x04])
-            .RegisterBytes(DefaultValues.VSCodeDownloadUrl, [0x4D, 0x5A, 0x01, 0x02]);
+            .RegisterBytes(DefaultValues.VSCodeDownloadUrl, [0x4D, 0x5A, 0x01, 0x02])
+            .RegisterJson(
+                DirectDownloadFallback.NodeJsDistIndexUrl,
+                """
+                [
+                  { "version": "v25.0.0", "lts": false },
+                  { "version": "v24.14.0", "lts": "Krypton" }
+                ]
+                """)
+            .RegisterBytes("https://nodejs.org/dist/v24.14.0/node-v24.14.0-x64.msi", [0xD0, 0xCF, 0x11, 0xE0])
+            .RegisterJson(
+                DirectDownloadFallback.GitHubCliLatestReleaseApiUrl,
+                """
+                {
+                  "assets": [
+                    { "name": "gh_2.106.0_windows_amd64.msi", "browser_download_url": "https://downloads.example/gh_2.106.0_windows_amd64.msi" }
+                  ]
+                }
+                """)
+            .RegisterBytes("https://downloads.example/gh_2.106.0_windows_amd64.msi", [0xD0, 0xCF, 0x11, 0xE0])
+            .RegisterJson(
+                DirectDownloadFallback.GitLabCliLatestReleaseApiUrl,
+                """
+                {
+                  "assets": {
+                    "links": [
+                      { "name": "glab_1.133.0_windows_amd64.zip", "direct_asset_url": "https://downloads.example/glab_1.133.0_windows_amd64.zip" }
+                    ]
+                  }
+                }
+                """)
+            .RegisterBytes("https://downloads.example/glab_1.133.0_windows_amd64.zip", fakeGlabZipBytes);
 
         using var httpClient = new HttpClient(httpStub);
-        var service = new SoftwareInstallerService(runner, httpClient, temp.DownloadsPath);
+        var service = new SoftwareInstallerService(runner, httpClient, temp.DownloadsPath, temp.LocalAppDataPath);
         var config = new InstallerConfig();
 
         IReadOnlyList<InstallStepResult> results = await service.InstallPrerequisitesAsync(config);
 
-        Assert.Equal(4, results.Count);
+        Assert.Equal(8, results.Count);
         Assert.All(results, static r => Assert.Equal(InstallStatus.Installed, r.Status));
 
-        // Verify silent installer arguments for all 4 direct fallback installers
+        // Verify silent installer arguments for direct fallback installers
         Assert.Contains(
             runner.Calls,
             c => c.FileName.EndsWith("Git-2.49.0-64-bit.exe", StringComparison.OrdinalIgnoreCase) &&
@@ -108,7 +149,23 @@ public sealed class InstallersTests
             c => c.FileName.EndsWith("VSCodeUserSetup-x64.exe", StringComparison.OrdinalIgnoreCase) &&
                  c.Arguments.Contains("/VERYSILENT"));
 
-        // Verify User-Agent header was attached on GitHub API calls
+        Assert.Contains(
+            runner.Calls,
+            c => c.FileName.Equals("msiexec.exe", StringComparison.OrdinalIgnoreCase) &&
+                 c.Arguments.Any(a => a.EndsWith("node-v24.14.0-x64.msi", StringComparison.OrdinalIgnoreCase)));
+
+        Assert.Contains(
+            runner.Calls,
+            c => c.FileName.Equals("msiexec.exe", StringComparison.OrdinalIgnoreCase) &&
+                 c.Arguments.Any(a => a.EndsWith("gh_2.106.0_windows_amd64.msi", StringComparison.OrdinalIgnoreCase)));
+
+        // Verify glab.exe was extracted from the GitLab release ZIP into temp LocalAppData
+        Assert.True(File.Exists(Path.Combine(temp.LocalAppDataPath, "Programs", "glab", "glab.exe")));
+
+        // Verify bdata was installed globally via npm
+        Assert.Contains(runner.Calls, c => c.Arguments.SequenceEqual(["install", "-g", "@brightdata/cli"]));
+
+        // Verify User-Agent header was attached on HTTP API calls
         Assert.All(
             httpStub.Requests,
             static req => Assert.Contains("ClaudeCodeInstaller/1.0", req.UserAgent, StringComparison.Ordinal));
@@ -307,6 +364,10 @@ public sealed class InstallersTests
             .RegisterExecutable("pwsh", @"C:\Program Files\PowerShell\7\pwsh.exe")
             .RegisterExecutable("wt", @"C:\FakeApps\wt.exe")
             .RegisterExecutable("code", @"C:\FakeApps\code.cmd")
+            .RegisterExecutable("node", @"C:\Program Files\nodejs\node.exe")
+            .RegisterExecutable("gh", @"C:\Program Files\GitHub CLI\gh.exe")
+            .RegisterExecutable("glab", @"C:\FakeApps\glab.exe")
+            .RegisterExecutable("bdata", @"C:\FakeApps\bdata.cmd")
             .RegisterExecutable("claude", fakeClaudeExe);
 
         runner.When(
@@ -394,10 +455,120 @@ public sealed class InstallersTests
 
         IReadOnlyList<InstallStepResult> results = await service.InstallPrerequisitesAsync(config);
 
+        Assert.Equal(8, results.Count);
         Assert.Equal(InstallStatus.AlreadyInstalled, results[0].Status);
         Assert.Equal(InstallStatus.Updated, results[1].Status);
         Assert.Equal(InstallStatus.Skipped, results[2].Status);
         Assert.Equal(InstallStatus.Skipped, results[3].Status);
+        Assert.Equal(InstallStatus.Skipped, results[4].Status);
+        Assert.Equal(InstallStatus.Skipped, results[5].Status);
+        Assert.Equal(InstallStatus.Skipped, results[6].Status);
+        Assert.Equal(InstallStatus.Skipped, results[7].Status);
+    }
+
+    [Fact]
+    public async Task WslInstaller_WhenDisabled_ReturnsSkippedAndSpawnsZeroProcesses()
+    {
+        var runner = new FakeProcessRunner()
+            .RegisterExecutable("wsl.exe", @"C:\Windows\System32\wsl.exe");
+
+        var installer = new WslInstaller(runner);
+        var config = new InstallerConfig { InstallWsl = false };
+
+        IReadOnlyList<InstallStepResult> results = await installer.InstallOrConfigureWslAsync(config);
+
+        Assert.Single(results);
+        Assert.Equal(InstallStatus.Skipped, results[0].Status);
+        Assert.Empty(runner.Calls);
+    }
+
+    [Fact]
+    public async Task WslInstaller_WhenMissing_InstallsWsl2AndUbuntuNonInteractively()
+    {
+        var runner = new FakeProcessRunner()
+            .RegisterExecutable("wsl.exe", @"C:\Windows\System32\wsl.exe");
+
+        runner.When(
+            static c => c.Arguments.SequenceEqual(["--version"]),
+            new ProcessResult(1, string.Empty, "WSL is not installed."));
+        runner.When(
+            static c => c.Arguments.SequenceEqual(["--status"]),
+            new ProcessResult(1, string.Empty, "WSL is not installed."));
+        runner.When(
+            static c => c.Arguments.SequenceEqual(["--install", "--no-distribution"]),
+            new ProcessResult(0, "Installing Windows Subsystem for Linux...", string.Empty));
+        runner.When(
+            static c => c.Arguments.SequenceEqual(["--list", "--quiet"]),
+            new ProcessResult(0, string.Empty, string.Empty));
+        runner.When(
+            static c => c.Arguments.SequenceEqual(["--install", "-d", "Ubuntu", "--no-launch"]),
+            new ProcessResult(0, "Installing: Ubuntu", string.Empty));
+
+        var installer = new WslInstaller(runner);
+        var config = new InstallerConfig
+        {
+            InstallWsl = true,
+            InstallUbuntuWsl = true,
+            WslDistroName = "Ubuntu"
+        };
+
+        IReadOnlyList<InstallStepResult> results = await installer.InstallOrConfigureWslAsync(config);
+
+        Assert.Equal(2, results.Count);
+        Assert.Equal(InstallStatus.Installed, results[0].Status);
+        Assert.Equal(InstallStatus.Installed, results[1].Status);
+        Assert.Contains(runner.Calls, c => c.Arguments.SequenceEqual(["--install", "--no-distribution"]));
+        Assert.Contains(runner.Calls, c => c.Arguments.SequenceEqual(["--set-default-version", "2"]));
+        Assert.Contains(runner.Calls, c => c.Arguments.SequenceEqual(["--install", "-d", "Ubuntu", "--no-launch"]));
+    }
+
+    [Fact]
+    public async Task WslInstaller_WhenAlreadyInstalled_HandlesUtf16LeOutputAndSkipsReinstall()
+    {
+        var runner = new FakeProcessRunner()
+            .RegisterExecutable("wsl.exe", @"C:\Windows\System32\wsl.exe");
+
+        // Simulate raw UTF-16LE NUL-padded output from wsl.exe
+        string utf16LikeVersion = string.Join('\0', "WSL version: 2.7.13.0".ToCharArray());
+        string utf16LikeList = string.Join('\0', "Ubuntu\r\ndocker-desktop\r\n".ToCharArray());
+
+        runner.When(
+            static c => c.Arguments.SequenceEqual(["--version"]),
+            new ProcessResult(0, utf16LikeVersion, string.Empty));
+        runner.When(
+            static c => c.Arguments.SequenceEqual(["--list", "--quiet"]),
+            new ProcessResult(0, utf16LikeList, string.Empty));
+
+        var installer = new WslInstaller(runner);
+        var config = new InstallerConfig { InstallWsl = true, InstallUbuntuWsl = true };
+
+        IReadOnlyList<InstallStepResult> results = await installer.InstallOrConfigureWslAsync(config);
+
+        Assert.Equal(2, results.Count);
+        Assert.Equal(InstallStatus.AlreadyInstalled, results[0].Status);
+        Assert.Equal(InstallStatus.AlreadyInstalled, results[1].Status);
+        Assert.DoesNotContain(runner.Calls, c => c.Arguments.Contains("--install"));
+    }
+
+    [Fact]
+    public void WslInstaller_FindMatchingInstalledDistro_MatchesVersionedUbuntuWhenUbuntuRequested()
+    {
+        List<string> distros = WslInstaller.ParseInstalledDistributions("docker-desktop\r\nUbuntu-24.04\r\n");
+        Assert.Equal("Ubuntu-24.04", WslInstaller.FindMatchingInstalledDistro(distros, "Ubuntu"));
+        Assert.Null(WslInstaller.FindMatchingInstalledDistro(distros, "Debian"));
+    }
+
+    private static byte[] CreateZipWithEntry(string entryPath, byte[] content)
+    {
+        using var ms = new MemoryStream();
+        using (var archive = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            ZipArchiveEntry entry = archive.CreateEntry(entryPath);
+            using Stream entryStream = entry.Open();
+            entryStream.Write(content, 0, content.Length);
+        }
+
+        return ms.ToArray();
     }
 
     [Fact]

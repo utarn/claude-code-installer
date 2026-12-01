@@ -1,8 +1,8 @@
 name: Release
 
 # Only tag pushes trigger a release. Do NOT add pull_request/issue triggers here:
-# this workflow runs on a self-hosted runner, and a public repository must never
-# let fork-controlled code execute on that machine.
+# this workflow runs on a self-hosted runner with access to the code-signing token,
+# and a public repository must never let fork-controlled code execute on that machine.
 on:
   push:
     tags:
@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   release:
-    name: Build and publish unsigned installer
+    name: Build, sign, and publish installer (${{ github.ref_name }})
     runs-on: [self-hosted, windows, x64, claude-installer]
     timeout-minutes: 30
 
@@ -27,43 +27,119 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Verify .NET 10 SDK
+      - name: Parse release metadata from tag
+        id: meta
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -notmatch '^v(\d+\.\d+\.\d+(?:[-+.][0-9A-Za-z.-]+)?)$') {
+              throw "Tag '$tag' is not a valid semver release tag (expected e.g. v1.2.0 or v1.2.0-rc.1)."
+          }
+
+          $version = $matches[1]
+          $isPrerelease = if ($version.Contains('-')) { 'true' } else { 'false' }
+
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "is_prerelease=$isPrerelease" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+          Write-Host "Release Tag      : $tag"
+          Write-Host "Stamped Version  : $version"
+          Write-Host "Prerelease       : $isPrerelease"
+
+      - name: Verify build and signing toolchain (.NET 10 SDK & Java)
         shell: pwsh
         run: |
           $sdk = dotnet --list-sdks | Where-Object { $_ -match '^10\.' }
           if (-not $sdk) {
               throw "The .NET 10 SDK is required on this runner but was not found."
           }
+          Write-Host ".NET 10 SDK:"
           $sdk
 
-      - name: Build and test
-        shell: pwsh
-        run: ./build-and-sign.ps1 -Configuration Release -Runtime win-x64 -SkipSign
+          $javaExe = if ($env:JAVA_HOME) { Join-Path $env:JAVA_HOME "bin\java.exe" } else { "java.exe" }
+          & $javaExe -version
 
-      - name: Verify artifacts
+      - name: Build, test, and Authenticode-sign with SafeNet eToken
+        shell: pwsh
+        env:
+          ETOKEN_PIN: ${{ secrets.ETOKEN_PIN }}
+        run: |
+          ./build-and-sign.ps1 `
+            -Configuration Release `
+            -Runtime win-x64 `
+            -Version "${{ steps.meta.outputs.version }}"
+
+      - name: Stage release assets and generate SHA256SUMS.txt
+        id: stage
         shell: pwsh
         run: |
-          $artifacts = @(
-              "dist/ClaudeCodeInstaller.exe",
-              "dist/ClaudeCodeInstaller.exe.config"
-          )
-          foreach ($artifact in $artifacts) {
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $version = "${{ steps.meta.outputs.version }}"
+          $stageDir = Join-Path $PWD "release-assets"
+          if (Test-Path -LiteralPath $stageDir) {
+              Remove-Item -LiteralPath $stageDir -Recurse -Force
+          }
+          New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
+
+          $exePath = "dist/ClaudeCodeInstaller.exe"
+          $configPath = "dist/ClaudeCodeInstaller.exe.config"
+          foreach ($artifact in @($exePath, $configPath)) {
               if (-not (Test-Path -LiteralPath $artifact -PathType Leaf)) {
                   throw "Expected release artifact is missing: $artifact"
               }
           }
-          Get-ChildItem -LiteralPath dist | Select-Object Name, Length
-          Write-Host "SHA-256: $((Get-FileHash -LiteralPath dist/ClaudeCodeInstaller.exe -Algorithm SHA256).Hash)"
+
+          # Verify stamped version and Authenticode signature + RFC3161 timestamp
+          $helpOutput = (& $exePath --help | Out-String)
+          if ($LASTEXITCODE -ne 0 -or $helpOutput -notmatch [regex]::Escape("v$version")) {
+              throw "Published executable '--help' did not report expected version 'v$version'. Output:`n$helpOutput"
+          }
+
+          $sig = Get-AuthenticodeSignature -LiteralPath $exePath
+          if ($sig.Status -ne [System.Management.Automation.SignatureStatus]::Valid -or $null -eq $sig.TimeStamperCertificate) {
+              throw "Refusing to publish release: Authenticode signature or RFC3161 timestamp is invalid (Status=$($sig.Status))."
+          }
+
+          # Copy standalone assets + create versioned portable ZIP bundle
+          $stagedExe = Join-Path $stageDir "ClaudeCodeInstaller.exe"
+          $stagedConfig = Join-Path $stageDir "ClaudeCodeInstaller.exe.config"
+          $zipName = "ClaudeCodeInstaller-$tag-win-x64.zip"
+          $stagedZip = Join-Path $stageDir $zipName
+
+          Copy-Item -LiteralPath $exePath -Destination $stagedExe -Force
+          Copy-Item -LiteralPath $configPath -Destination $stagedConfig -Force
+          Compress-Archive -Path @($stagedExe, $stagedConfig) -DestinationPath $stagedZip -CompressionLevel Optimal -Force
+
+          # Generate SHA256SUMS.txt (UTF-8 no BOM, LF line endings)
+          $checksumLines = foreach ($file in @($stagedExe, $stagedConfig, $stagedZip)) {
+              $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+              "$hash  $([System.IO.Path]::GetFileName($file))"
+          }
+          $sumsPath = Join-Path $stageDir "SHA256SUMS.txt"
+          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+          [System.IO.File]::WriteAllText($sumsPath, (($checksumLines -join "`n") + "`n"), $utf8NoBom)
+
+          Write-Host "Staged release assets:"
+          Get-ChildItem -LiteralPath $stageDir | Select-Object Name, Length | Format-Table -AutoSize
+          Write-Host "SHA256SUMS.txt:"
+          Get-Content -LiteralPath $sumsPath
+
+          "zip_name=$zipName" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - name: Publish GitHub release with assets
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = $env:GITHUB_REF_NAME
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $zipName = "${{ steps.stage.outputs.zip_name }}"
+          $isPrerelease = "${{ steps.meta.outputs.is_prerelease }}" -eq "true"
           $assets = @(
-              "dist/ClaudeCodeInstaller.exe",
-              "dist/ClaudeCodeInstaller.exe.config"
+              "release-assets/ClaudeCodeInstaller.exe",
+              "release-assets/ClaudeCodeInstaller.exe.config",
+              "release-assets/$zipName",
+              "release-assets/SHA256SUMS.txt"
           )
 
           gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
@@ -72,7 +148,17 @@ jobs:
               gh release upload $tag @assets --repo $env:GITHUB_REPOSITORY --clobber
           }
           else {
-              gh release create $tag @assets --repo $env:GITHUB_REPOSITORY --title $tag --generate-notes
+              $createArgs = @(
+                  "release", "create", $tag
+              ) + $assets + @(
+                  "--repo", $env:GITHUB_REPOSITORY,
+                  "--title", $tag,
+                  "--generate-notes"
+              )
+              if ($isPrerelease) {
+                  $createArgs += "--prerelease"
+              }
+              gh @createArgs
           }
 
           if ($LASTEXITCODE -ne 0) {

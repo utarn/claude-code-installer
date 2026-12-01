@@ -11,9 +11,12 @@
       5. Discovers and validates a Code Signing certificate (EKU 1.3.6.1.5.5.7.3.3, private key present,
          currently within validity period) via .NET X509Store across CurrentUser\My and LocalMachine\My
          (compatible with both pwsh.exe and powershell.exe without relying on the Cert:\ PSDrive).
-      6. Signs ClaudeCodeInstaller.exe with SHA-256 file digest and RFC3161 SHA-256 timestamping,
-         supporting both SafeNet Authentication Client interactive PIN entry and headless CSP/container PIN
-         passing when -TokenPin or $env:USB_TOKEN_PIN is supplied, with automatic timestamp server failover.
+      6. Signs ClaudeCodeInstaller.exe with SHA-256 file digest and RFC3161 SHA-256 timestamping:
+         - When ETOKEN_PIN (or DPAPI store at %APPDATA%\rus-pdf\etoken-pin.dpapi, or -TokenPin / USB_TOKEN_PIN)
+           is available, signs non-interactively via Jsign PKCS#11 (`--storetype ETOKEN --storepass env:ETOKEN_PIN`),
+           keeping the PIN out of process command lines.
+         - Otherwise falls back to signtool.exe with interactive SafeNet Authentication Client PIN prompt.
+         - Never retries signing after a primary signing failure to prevent SafeNet eToken PIN lockout.
       7. Verifies the Authenticode signature and countersignature via `signtool.exe verify /pa /v` and
          prints the SHA-256 hash and certificate summary.
 
@@ -24,10 +27,14 @@
 param(
     [string]$Configuration = "Release",
     [string]$Runtime = "win-x64",
+    [string]$Version = "",
     [string]$OutputDir = (Join-Path $PSScriptRoot "dist"),
     [string]$CertThumbprint = "",
     [string]$CertSubjectMatch = "",
-    [string]$TokenPin = $env:USB_TOKEN_PIN,
+    [string]$CertAlias = $env:CSC_ALIAS,
+    [string]$TokenPin = $(if (-not [string]::IsNullOrWhiteSpace($env:ETOKEN_PIN)) { $env:ETOKEN_PIN } else { $env:USB_TOKEN_PIN }),
+    [string]$PinDpapiPath = (Join-Path $env:APPDATA "rus-pdf\etoken-pin.dpapi"),
+    [string]$JsignJar = $env:JSIGN_JAR,
     [string[]]$TimestampServers = @(
         "http://timestamp.digicert.com",
         "http://timestamp.sectigo.com",
@@ -42,6 +49,8 @@ $ErrorActionPreference = "Stop"
 
 $CodeSigningOid = "1.3.6.1.5.5.7.3.3"
 $ProductDescription = "Claude Code Auto-Installer"
+$JsignVersion = "7.6"
+$JsignExpectedSha256 = "6cf58aa080e7ff82656f320cff8d4a3bff30408df8766806dcba3740dd839fa5"
 
 function Write-StepHeader {
     param(
@@ -306,8 +315,14 @@ function Find-CodeSigningCertificate {
                 if (-not (Test-CodeSigningEku -Certificate $cert)) {
                     continue
                 }
-                if (-not [string]::IsNullOrWhiteSpace($SubjectFilter) -and
-                    $cert.Subject.IndexOf($SubjectFilter, [System.StringComparison]::OrdinalIgnoreCase) -lt 0) {
+                if (-not [string]::IsNullOrWhiteSpace($SubjectFilter)) {
+                    if ($cert.Subject.IndexOf($SubjectFilter, [System.StringComparison]::OrdinalIgnoreCase) -lt 0) {
+                        continue
+                    }
+                }
+                elseif ($cert.Subject.Equals($cert.Issuer, [System.StringComparison]::OrdinalIgnoreCase)) {
+                    # Skip self-signed development certificates during auto-discovery so we never
+                    # accidentally sign a release binary with a local dev cert when the USB token is absent.
                     continue
                 }
 
@@ -325,10 +340,16 @@ function Find-CodeSigningCertificate {
                     }
                 }
 
+                $simpleName = $selected.GetNameInfo(
+                    [System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName,
+                    $false
+                )
+
                 return [PSCustomObject]@{
                     StoreLocation = $location
                     StoreDisplay  = "$location\My"
                     Subject       = $selected.Subject
+                    SimpleName    = $simpleName
                     Issuer        = $selected.Issuer
                     Thumbprint    = $selected.Thumbprint
                     NotBefore     = $selected.NotBefore
@@ -356,6 +377,138 @@ function Find-CodeSigningCertificate {
     throw "No valid Code Signing certificate ($criteriaDesc) found in CurrentUser\My or LocalMachine\My. Ensure the SafeNet USB token is connected and SafeNet Authentication Client is running."
 }
 
+function Resolve-EtokenPin {
+    param(
+        [string]$ExplicitPin,
+        [string]$DpapiFilePath
+    )
+
+    if (-not [string]::IsNullOrWhiteSpace($ExplicitPin)) {
+        $sourceLabel = if (-not [string]::IsNullOrWhiteSpace($env:ETOKEN_PIN)) {
+            "Environment variable (ETOKEN_PIN)"
+        }
+        elseif (-not [string]::IsNullOrWhiteSpace($env:USB_TOKEN_PIN)) {
+            "Environment variable (USB_TOKEN_PIN)"
+        }
+        else {
+            "Explicit -TokenPin parameter"
+        }
+        return [PSCustomObject]@{
+            Pin    = $ExplicitPin
+            Source = $sourceLabel
+        }
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($DpapiFilePath) -and (Test-Path -LiteralPath $DpapiFilePath -PathType Leaf)) {
+        try {
+            $securePin = ConvertTo-SecureString (Get-Content -LiteralPath $DpapiFilePath -Raw)
+            $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePin)
+            try {
+                $decrypted = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
+            }
+            finally {
+                [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+            }
+
+            if (-not [string]::IsNullOrWhiteSpace($decrypted)) {
+                return [PSCustomObject]@{
+                    Pin    = $decrypted
+                    Source = "DPAPI store ($DpapiFilePath)"
+                }
+            }
+        }
+        catch {
+            Write-Warning "Could not decrypt stored eToken PIN from '$DpapiFilePath': $($_.Exception.Message)"
+        }
+    }
+
+    return [PSCustomObject]@{
+        Pin    = ""
+        Source = ""
+    }
+}
+
+function Resolve-JavaExecutable {
+    if (-not [string]::IsNullOrWhiteSpace($env:JAVA_HOME)) {
+        $fromHome = Join-Path $env:JAVA_HOME "bin\java.exe"
+        if (Test-Path -LiteralPath $fromHome -PathType Leaf) {
+            return $fromHome
+        }
+    }
+
+    $cmd = Get-Command "java.exe" -ErrorAction SilentlyContinue
+    if ($null -ne $cmd) {
+        $cmdPath = if ($cmd.PSObject.Properties['Source'] -and $cmd.Source) { $cmd.Source } else { $cmd.Definition }
+        if (-not [string]::IsNullOrWhiteSpace($cmdPath) -and (Test-Path -LiteralPath $cmdPath -PathType Leaf)) {
+            return $cmdPath
+        }
+    }
+
+    throw "Could not locate java.exe (set JAVA_HOME or install Java 17+ to sign with Jsign)."
+}
+
+function Resolve-JsignJar {
+    param(
+        [string]$ExplicitJarPath,
+        [string]$RepoRootPath
+    )
+
+    $candidates = New-Object System.Collections.Generic.List[string]
+    if (-not [string]::IsNullOrWhiteSpace($ExplicitJarPath)) {
+        if (-not (Test-Path -LiteralPath $ExplicitJarPath -PathType Leaf)) {
+            throw "Provided -JsignJar / JSIGN_JAR does not exist: '$ExplicitJarPath'."
+        }
+        $candidates.Add($ExplicitJarPath)
+    }
+
+    $localCacheJar = Join-Path $RepoRootPath ".cache\jsign\jsign-$JsignVersion.jar"
+    $candidates.Add($localCacheJar)
+
+    $parentDir = Split-Path -Parent $RepoRootPath
+    if (-not [string]::IsNullOrWhiteSpace($parentDir)) {
+        $candidates.Add((Join-Path $parentDir "rus-pdf-editor\.cache\jsign\jsign-$JsignVersion.jar"))
+    }
+
+    foreach ($candidate in $candidates) {
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+            $actualHash = (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actualHash -eq $JsignExpectedSha256) {
+                return (Resolve-Path -LiteralPath $candidate).Path
+            }
+            if ($candidate -eq $ExplicitJarPath) {
+                throw "Jsign jar at '$candidate' failed SHA-256 verification (expected $JsignExpectedSha256, got $actualHash)."
+            }
+        }
+    }
+
+    $cacheDir = Split-Path -Parent $localCacheJar
+    New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null
+    $downloadUrl = "https://github.com/ebourg/jsign/releases/download/$JsignVersion/jsign-$JsignVersion.jar"
+    Write-Host "  Downloading Jsign $JsignVersion from $downloadUrl..." -ForegroundColor Gray
+
+    $curl = Get-Command "curl.exe" -ErrorAction SilentlyContinue
+    if ($null -ne $curl) {
+        $curlExit = Invoke-NativeTool -FilePath $curl.Source -Arguments @(
+            "-L", "--fail", "--retry", "3", "--connect-timeout", "20",
+            "-o", $localCacheJar, $downloadUrl
+        )
+        if ($curlExit -ne 0) {
+            throw "Failed to download Jsign $JsignVersion (curl exit code $curlExit)."
+        }
+    }
+    else {
+        Invoke-WebRequest -UseBasicParsing -TimeoutSec 180 -Uri $downloadUrl -OutFile $localCacheJar
+    }
+
+    $downloadedHash = (Get-FileHash -LiteralPath $localCacheJar -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($downloadedHash -ne $JsignExpectedSha256) {
+        Remove-Item -LiteralPath $localCacheJar -Force -ErrorAction SilentlyContinue
+        throw "Downloaded Jsign jar SHA-256 mismatch (expected $JsignExpectedSha256, got $downloadedHash)."
+    }
+
+    return (Resolve-Path -LiteralPath $localCacheJar).Path
+}
+
 # ============================================================================
 # Pipeline Execution
 # ============================================================================
@@ -365,6 +518,16 @@ $solutionPath = Join-Path $repoRoot "ClaudeCodeInstaller.sln"
 $projectPath = Join-Path $repoRoot "src\ClaudeCodeInstaller\ClaudeCodeInstaller.csproj"
 $resolvedOutputDir = [System.IO.Path]::GetFullPath($OutputDir)
 
+$resolvedVersion = ""
+$resolvedNumericVersion = ""
+if (-not [string]::IsNullOrWhiteSpace($Version)) {
+    $resolvedVersion = $Version.Trim().TrimStart('v', 'V')
+    if ($resolvedVersion -notmatch '^(\d+\.\d+\.\d+)(?:[-+.][0-9A-Za-z.-]+)?$') {
+        throw "Invalid -Version '$Version'. Expected semantic version like '1.2.0' or 'v1.2.0-beta.1'."
+    }
+    $resolvedNumericVersion = "$($matches[1]).0"
+}
+
 $totalSteps = if ($SkipSign) { 3 } else { 7 }
 
 Write-Host "========================================================================" -ForegroundColor Cyan
@@ -373,6 +536,9 @@ Write-Host "====================================================================
 Write-Detail "Repository Root" $repoRoot
 Write-Detail "Configuration" $Configuration
 Write-Detail "Target Runtime" $Runtime
+if (-not [string]::IsNullOrWhiteSpace($resolvedVersion)) {
+    Write-Detail "Release Version" $resolvedVersion
+}
 Write-Detail "Output Directory" $resolvedOutputDir
 Write-Detail "Run Tests" ((-not $SkipTests).ToString())
 Write-Detail "Sign Executable" ((-not $SkipSign).ToString())
@@ -425,15 +591,26 @@ else {
     New-Item -ItemType Directory -Path $resolvedOutputDir -Force | Out-Null
 }
 
-$publishExit = Invoke-NativeTool -FilePath "dotnet" -Arguments @(
-    "publish",
-    $projectPath,
-    "-c", $Configuration,
-    "-r", $Runtime,
-    "--self-contained", "true",
-    "-p:PublishSingleFile=true",
-    "-o", $resolvedOutputDir
-)
+$publishArgs = New-Object System.Collections.Generic.List[string]
+$publishArgs.Add("publish")
+$publishArgs.Add($projectPath)
+$publishArgs.Add("-c")
+$publishArgs.Add($Configuration)
+$publishArgs.Add("-r")
+$publishArgs.Add($Runtime)
+$publishArgs.Add("--self-contained")
+$publishArgs.Add("true")
+$publishArgs.Add("-p:PublishSingleFile=true")
+if (-not [string]::IsNullOrWhiteSpace($resolvedVersion)) {
+    $publishArgs.Add("-p:Version=$resolvedVersion")
+    $publishArgs.Add("-p:InformationalVersion=$resolvedVersion")
+    $publishArgs.Add("-p:AssemblyVersion=$resolvedNumericVersion")
+    $publishArgs.Add("-p:FileVersion=$resolvedNumericVersion")
+}
+$publishArgs.Add("-o")
+$publishArgs.Add($resolvedOutputDir)
+
+$publishExit = Invoke-NativeTool -FilePath "dotnet" -Arguments $publishArgs.ToArray()
 if ($publishExit -ne 0) {
     throw "dotnet publish failed with exit code $publishExit."
 }
@@ -472,28 +649,69 @@ Write-Detail "SignTool Path" $signtoolPath
 
 # Step 5: Discover & Validate USB Token Code Signing Certificate
 Write-StepHeader -Step 5 -Total $totalSteps -Title "Discover & Validate Code Signing Certificate"
-$usePinMode = -not [string]::IsNullOrWhiteSpace($TokenPin)
-$certInfo = Find-CodeSigningCertificate `
-    -RequestedThumbprint $CertThumbprint `
-    -SubjectFilter $CertSubjectMatch `
-    -RequireKeyProviderInfo $usePinMode
+$pinResolution = Resolve-EtokenPin -ExplicitPin $TokenPin -DpapiFilePath $PinDpapiPath
+$resolvedPin = $pinResolution.Pin
+$usePinMode = -not [string]::IsNullOrWhiteSpace($resolvedPin)
 
-Write-Detail "Certificate Store" $certInfo.StoreDisplay
-Write-Detail "Subject" $certInfo.Subject
-Write-Detail "Issuer" $certInfo.Issuer
-Write-Detail "Thumbprint (SHA-1)" $certInfo.Thumbprint
-Write-Detail "Valid From" ($certInfo.NotBefore.ToString("yyyy-MM-dd HH:mm:ss K"))
-Write-Detail "Valid Until (Expiry)" ($certInfo.NotAfter.ToString("yyyy-MM-dd HH:mm:ss K"))
-if ($usePinMode) {
-    Write-Detail "CSP Provider" $certInfo.ProviderName
-    Write-Detail "Key Container" $certInfo.ContainerName
-    Write-Detail "PIN Mode" "Headless CSP/KeyContainer PIN"
+$certInfo = $null
+try {
+    $certInfo = Find-CodeSigningCertificate `
+        -RequestedThumbprint $CertThumbprint `
+        -SubjectFilter $CertSubjectMatch `
+        -RequireKeyProviderInfo $false
+}
+catch {
+    if (-not $usePinMode) {
+        throw
+    }
+
+    # In headless/service/SSH runner sessions, the connected SafeNet eToken may not
+    # enumerate in CurrentUser\My even though Jsign can access it directly via PKCS#11.
+    $pnpTokenPresent = [bool](Get-PnpDevice -Class SmartCardReader -ErrorAction SilentlyContinue |
+        Where-Object { $_.Status -eq 'OK' } |
+        Select-Object -First 1)
+
+    if (-not $pnpTokenPresent) {
+        throw
+    }
+
+    Write-Warning "Certificate store did not enumerate the eToken cert in this session, but an active smart card reader was detected; proceeding via Jsign PKCS#11."
+}
+
+$effectiveAlias = $CertAlias
+if ([string]::IsNullOrWhiteSpace($effectiveAlias) -and
+    $null -ne $certInfo -and
+    $certInfo.SimpleName -eq "NEW TECHNOLOGY INFORMATION CO., LTD.") {
+    $effectiveAlias = "NEW TECHNOLOGY INFORMATION CO., LTD."
+}
+
+if ($null -ne $certInfo) {
+    Write-Detail "Certificate Store" $certInfo.StoreDisplay
+    Write-Detail "Subject" $certInfo.Subject
+    Write-Detail "Issuer" $certInfo.Issuer
+    Write-Detail "Thumbprint (SHA-1)" $certInfo.Thumbprint
+    Write-Detail "Valid From" ($certInfo.NotBefore.ToString("yyyy-MM-dd HH:mm:ss K"))
+    Write-Detail "Valid Until (Expiry)" ($certInfo.NotAfter.ToString("yyyy-MM-dd HH:mm:ss K"))
 }
 else {
-    Write-Detail "PIN Mode" "Interactive SafeNet Authentication Client prompt"
+    Write-Detail "Certificate Discovery" "Direct PKCS#11 via Jsign (headless token session)"
 }
 
-# Step 6: Authenticode Sign & RFC3161 Timestamp (with Server Failover)
+if ($usePinMode) {
+    $javaPath = Resolve-JavaExecutable
+    $jsignJarPath = Resolve-JsignJar -ExplicitJarPath $JsignJar -RepoRootPath $repoRoot
+    Write-Detail "PIN Source" $pinResolution.Source
+    Write-Detail "PIN Mode" "Headless Jsign PKCS#11 (env:ETOKEN_PIN)"
+    Write-Detail "Jsign Jar" $jsignJarPath
+    if (-not [string]::IsNullOrWhiteSpace($effectiveAlias)) {
+        Write-Detail "Certificate Alias" $effectiveAlias
+    }
+}
+else {
+    Write-Detail "PIN Mode" "Interactive SafeNet Authentication Client prompt (signtool.exe)"
+}
+
+# Step 6: Authenticode Sign & RFC3161 Timestamp (No Retry on Primary Sign Failure)
 Write-StepHeader -Step 6 -Total $totalSteps -Title "Authenticode Sign & Timestamp Executable"
 if ($null -eq $TimestampServers -or $TimestampServers.Count -eq 0) {
     throw "At least one RFC3161 timestamp server URL must be provided in -TimestampServers."
@@ -511,68 +729,119 @@ foreach ($tsServer in $TimestampServers) {
     $attemptIndex++
     $trimmedTsServer = $tsServer.Trim()
 
-    # If a previous sign attempt already embedded the primary signature and only failed
-    # due to a transient timestamp server error, try timestamp-only first to avoid an
-    # unnecessary second interactive PIN prompt on the hardware token.
+    # Never invoke signing more than once against the hardware token:
+    # repeated failed sign attempts with a PIN can lock a SafeNet eToken.
+    # On subsequent iterations, only attempt timestamp-only failover if the
+    # primary signature was already embedded.
     if ($attemptIndex -gt 1) {
         $partialSig = Get-AuthenticodeSignature -LiteralPath $exePath
-        if ($null -ne $partialSig.SignerCertificate -and
-            $partialSig.SignerCertificate.Thumbprint.Equals($certInfo.Thumbprint, [System.StringComparison]::OrdinalIgnoreCase)) {
-            Write-Host "  Attempting RFC3161 timestamp via fallback server '$trimmedTsServer'..." -ForegroundColor Yellow
-            $tsOnlyExit = Invoke-NativeTool -FilePath $signtoolPath -Arguments @(
-                "timestamp",
-                "/tr", $trimmedTsServer,
-                "/td", "sha256",
-                $exePath
-            )
-            if ($tsOnlyExit -eq 0) {
-                $signedSuccessfully = $true
-                $usedTimestampServer = $trimmedTsServer
-                break
-            }
+        $hasPrimarySig = $null -ne $partialSig.SignerCertificate -and (
+            $null -eq $certInfo -or
+            $partialSig.SignerCertificate.Thumbprint.Equals($certInfo.Thumbprint, [System.StringComparison]::OrdinalIgnoreCase)
+        )
+        if (-not $hasPrimarySig) {
+            throw "Primary Authenticode signing failed on the first attempt; aborting without retrying to prevent hardware token lockout."
         }
-    }
 
-    $signArgs = New-Object System.Collections.Generic.List[string]
-    $signArgs.Add("sign")
-    $signArgs.Add("/sha1")
-    $signArgs.Add($certInfo.Thumbprint)
+        Write-Host "  Attempting RFC3161 timestamp via fallback server '$trimmedTsServer'..." -ForegroundColor Yellow
+        $tsOnlyExit = Invoke-NativeTool -FilePath $signtoolPath -Arguments @(
+            "timestamp",
+            "/tr", $trimmedTsServer,
+            "/td", "sha256",
+            $exePath
+        )
+        if ($tsOnlyExit -eq 0) {
+            $signedSuccessfully = $true
+            $usedTimestampServer = $trimmedTsServer
+            break
+        }
 
-    if ($certInfo.StoreLocation -eq [System.Security.Cryptography.X509Certificates.StoreLocation]::LocalMachine) {
-        $signArgs.Add("/sm")
+        Write-Warning "signtool.exe timestamp exited with code $tsOnlyExit using '$trimmedTsServer'."
+        continue
     }
 
     if ($usePinMode) {
-        $kcValue = "[{{" + $TokenPin + "}}]=" + $certInfo.ContainerName
-        $signArgs.Add("/csp")
-        $signArgs.Add($certInfo.ProviderName)
-        $signArgs.Add("/kc")
-        $signArgs.Add($kcValue)
+        $jsignArgs = New-Object System.Collections.Generic.List[string]
+        $jsignArgs.Add("-jar")
+        $jsignArgs.Add($jsignJarPath)
+        $jsignArgs.Add("--storetype")
+        $jsignArgs.Add("ETOKEN")
+        $jsignArgs.Add("--storepass")
+        $jsignArgs.Add("env:ETOKEN_PIN")
+        if (-not [string]::IsNullOrWhiteSpace($effectiveAlias)) {
+            $jsignArgs.Add("--alias")
+            $jsignArgs.Add($effectiveAlias)
+        }
+        $jsignArgs.Add("--alg")
+        $jsignArgs.Add("SHA-256")
+        $jsignArgs.Add("--tsaurl")
+        $jsignArgs.Add($trimmedTsServer)
+        $jsignArgs.Add("--tsmode")
+        $jsignArgs.Add("RFC3161")
+        $jsignArgs.Add("--name")
+        $jsignArgs.Add($ProductDescription)
+        $jsignArgs.Add("--replace")
+        $jsignArgs.Add($exePath)
+
+        Write-Host "  Signing '$exePath' via Jsign/ETOKEN using timestamp server '$trimmedTsServer'..."
+
+        $hadOriginalEtokenPin = Test-Path Env:\ETOKEN_PIN
+        $originalEtokenPin = if ($hadOriginalEtokenPin) { $env:ETOKEN_PIN } else { $null }
+        try {
+            $env:ETOKEN_PIN = $resolvedPin
+            $signExit = Invoke-NativeTool -FilePath $javaPath -Arguments $jsignArgs.ToArray()
+        }
+        finally {
+            if ($hadOriginalEtokenPin) {
+                $env:ETOKEN_PIN = $originalEtokenPin
+            }
+            else {
+                Remove-Item Env:\ETOKEN_PIN -ErrorAction SilentlyContinue
+            }
+        }
     }
+    else {
+        $signArgs = New-Object System.Collections.Generic.List[string]
+        $signArgs.Add("sign")
+        $signArgs.Add("/sha1")
+        $signArgs.Add($certInfo.Thumbprint)
 
-    $signArgs.Add("/d")
-    $signArgs.Add($ProductDescription)
-    $signArgs.Add("/fd")
-    $signArgs.Add("sha256")
-    $signArgs.Add("/tr")
-    $signArgs.Add($trimmedTsServer)
-    $signArgs.Add("/td")
-    $signArgs.Add("sha256")
-    $signArgs.Add($exePath)
+        if ($certInfo.StoreLocation -eq [System.Security.Cryptography.X509Certificates.StoreLocation]::LocalMachine) {
+            $signArgs.Add("/sm")
+        }
 
-    Write-Host "  Signing '$exePath' using timestamp server '$trimmedTsServer'..."
-    if (-not $usePinMode) {
+        $signArgs.Add("/d")
+        $signArgs.Add($ProductDescription)
+        $signArgs.Add("/fd")
+        $signArgs.Add("sha256")
+        $signArgs.Add("/tr")
+        $signArgs.Add($trimmedTsServer)
+        $signArgs.Add("/td")
+        $signArgs.Add("sha256")
+        $signArgs.Add($exePath)
+
+        Write-Host "  Signing '$exePath' using timestamp server '$trimmedTsServer'..."
         Write-Host "  (If prompted by SafeNet Authentication Client, enter your USB token password on desktop...)" -ForegroundColor Yellow
+
+        $signExit = Invoke-NativeTool -FilePath $signtoolPath -Arguments $signArgs.ToArray()
     }
 
-    $signExit = Invoke-NativeTool -FilePath $signtoolPath -Arguments $signArgs.ToArray()
     if ($signExit -eq 0) {
         $signedSuccessfully = $true
         $usedTimestampServer = $trimmedTsServer
         break
     }
 
-    Write-Warning "signtool.exe exited with code $signExit using timestamp server '$trimmedTsServer'."
+    Write-Warning "Signing tool exited with code $signExit using timestamp server '$trimmedTsServer'."
+
+    $postFailSig = Get-AuthenticodeSignature -LiteralPath $exePath
+    $hasPostFailPrimarySig = $null -ne $postFailSig.SignerCertificate -and (
+        $null -eq $certInfo -or
+        $postFailSig.SignerCertificate.Thumbprint.Equals($certInfo.Thumbprint, [System.StringComparison]::OrdinalIgnoreCase)
+    )
+    if (-not $hasPostFailPrimarySig) {
+        throw "Code signing failed (exit code $signExit) without embedding a signature; aborting immediately without retrying to prevent hardware token lockout."
+    }
 }
 
 if (-not $signedSuccessfully) {

@@ -50,6 +50,14 @@ public sealed class InstallerConfig
     public bool InstallPowerShell7 { get; set; } = DefaultValues.InstallPowerShell7;
     public bool InstallWindowsTerminal { get; set; } = DefaultValues.InstallWindowsTerminal;
     public bool InstallVSCode { get; set; } = DefaultValues.InstallVSCode;
+    public bool InstallNodeJs { get; set; } = DefaultValues.InstallNodeJs;
+    public bool InstallGitHubCli { get; set; } = DefaultValues.InstallGitHubCli;
+    public bool InstallGitLabCli { get; set; } = DefaultValues.InstallGitLabCli;
+    public bool InstallBrightDataCli { get; set; } = DefaultValues.InstallBrightDataCli;
+    public bool InstallWsl { get; set; } = DefaultValues.InstallWsl;
+    public bool InstallUbuntuWsl { get; set; } = DefaultValues.InstallUbuntuWsl;
+    public string WslDistroName { get; set; } = DefaultValues.WslDistroName;
+    public string BrightDataCliPackage { get; set; } = DefaultValues.BrightDataCliPackage;
     public bool InstallClaudeCode { get; set; } = DefaultValues.InstallClaudeCode;
     public bool InstallAndUpdatePlugins { get; set; } = DefaultValues.InstallAndUpdatePlugins;
     public bool InstallUserRules { get; set; } = DefaultValues.InstallUserRules;

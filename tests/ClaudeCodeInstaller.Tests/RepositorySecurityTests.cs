@@ -11,6 +11,7 @@ public sealed class RepositorySecurityTests
         "obj",
         ".git",
         ".vs",
+        ".cache",
         "TestResults",
         "coverage"
     };
@@ -23,6 +24,7 @@ public sealed class RepositorySecurityTests
         ".png",
         ".ico",
         ".zip",
+        ".jar",
         ".msixbundle",
         ".msi"
     };
