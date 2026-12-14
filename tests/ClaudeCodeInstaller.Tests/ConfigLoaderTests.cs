@@ -19,14 +19,14 @@ public sealed class ConfigLoaderTests
         Assert.False(string.IsNullOrWhiteSpace(config.ConfigLoadWarning));
         Assert.Contains("not found", config.ConfigLoadWarning, StringComparison.OrdinalIgnoreCase);
 
-        Assert.Equal("https://coding.scigrad.com", config.AnthropicBaseUrl);
+        Assert.Equal("https://openrouter.ai/api", config.AnthropicBaseUrl);
         Assert.Equal(string.Empty, config.AnthropicAuthToken);
         Assert.Equal(3_000_000, config.ApiTimeoutMs);
 
-        Assert.Equal("gemini-3.7-flash[1m]", config.DefaultOpusModel);
-        Assert.Equal("glm-latest", config.DefaultSonnetModel);
-        Assert.Equal("glm-latest", config.DefaultHaikuModel);
-        Assert.Equal("glm-latest", config.SubagentModel);
+        Assert.Equal("thinkingmachines/inkling-2-small:floor", config.DefaultOpusModel);
+        Assert.Equal("deepseek/deepseek-v4.1-flash-1017:floor", config.DefaultSonnetModel);
+        Assert.Equal("deepseek/deepseek-v4.1-flash-1017:floor", config.DefaultHaikuModel);
+        Assert.Equal("deepseek/deepseek-v4.1-flash-1017:floor", config.SubagentModel);
         Assert.True(config.DisableUnknownModelWindowEnforcement);
 
         Assert.Equal("opus", config.PrimaryModel);

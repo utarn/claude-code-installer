@@ -7,15 +7,15 @@ namespace ClaudeCodeInstaller.Config;
 public static class DefaultValues
 {
     // 1. API Endpoint & Authentication
-    public const string AnthropicBaseUrl = "https://coding.scigrad.com";
+    public const string AnthropicBaseUrl = "https://openrouter.ai/api";
     public const string AnthropicAuthToken = "";
     public const int ApiTimeoutMs = 3_000_000;
 
     // 2. Model Routing & Context Window Settings
-    public const string DefaultOpusModel = "gemini-3.7-flash[1m]";
-    public const string DefaultSonnetModel = "glm-latest";
-    public const string DefaultHaikuModel = "glm-latest";
-    public const string SubagentModel = "glm-latest";
+    public const string DefaultOpusModel = "thinkingmachines/inkling-2-small:floor";
+    public const string DefaultSonnetModel = "deepseek/deepseek-v4.1-flash-1017:floor";
+    public const string DefaultHaikuModel = "deepseek/deepseek-v4.1-flash-1017:floor";
+    public const string SubagentModel = "deepseek/deepseek-v4.1-flash-1017:floor";
     public const bool DisableUnknownModelWindowEnforcement = true;
 
     // 3. Claude Code Preferences

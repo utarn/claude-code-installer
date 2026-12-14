@@ -69,7 +69,7 @@ All keys reside under `<configuration><appSettings>` in `ClaudeCodeInstaller.exe
 
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
-| `AnthropicBaseUrl` | `string` | `https://coding.scigrad.com` | Base URL written to `env.ANTHROPIC_BASE_URL` in `~/.claude/settings.json`. |
+| `AnthropicBaseUrl` | `string` | `https://openrouter.ai/api` | Base URL written to `env.ANTHROPIC_BASE_URL` in `~/.claude/settings.json`. |
 | `AnthropicAuthToken` | `string` | `""` | API auth token (`env.ANTHROPIC_AUTH_TOKEN`). Leave empty `""` to prompt interactively or reuse an existing token. |
 | `ApiTimeoutMs` | `int` | `3000000` | Request timeout in milliseconds (`env.API_TIMEOUT_MS`, `3000000` = 50 minutes). |
 
@@ -77,10 +77,10 @@ All keys reside under `<configuration><appSettings>` in `ClaudeCodeInstaller.exe
 
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
-| `DefaultOpusModel` | `string` | `gemini-3.7-flash[1m]` | Model mapped to `env.ANTHROPIC_DEFAULT_OPUS_MODEL`. |
-| `DefaultSonnetModel` | `string` | `glm-latest` | Model mapped to `env.ANTHROPIC_DEFAULT_SONNET_MODEL`. |
-| `DefaultHaikuModel` | `string` | `glm-latest` | Model mapped to `env.ANTHROPIC_DEFAULT_HAIKU_MODEL`. |
-| `SubagentModel` | `string` | `glm-latest` | Model mapped to `env.CLAUDE_CODE_SUBAGENT_MODEL`. |
+| `DefaultOpusModel` | `string` | `thinkingmachines/inkling-2-small:floor` | Model mapped to `env.ANTHROPIC_DEFAULT_OPUS_MODEL`. |
+| `DefaultSonnetModel` | `string` | `deepseek/deepseek-v4.1-flash-1017:floor` | Model mapped to `env.ANTHROPIC_DEFAULT_SONNET_MODEL`. |
+| `DefaultHaikuModel` | `string` | `deepseek/deepseek-v4.1-flash-1017:floor` | Model mapped to `env.ANTHROPIC_DEFAULT_HAIKU_MODEL`. |
+| `SubagentModel` | `string` | `deepseek/deepseek-v4.1-flash-1017:floor` | Model mapped to `env.CLAUDE_CODE_SUBAGENT_MODEL`. |
 | `DisableUnknownModelWindowEnforcement` | `bool` | `true` | Sets `env.CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT` (`"true"`/`"false"`). |
 
 ### 3. Claude Code Preferences (`~/.claude/settings.json` & `~/.claude.json`)
@@ -174,7 +174,7 @@ Both `--option <value>` and `--option=<value>` forms are supported:
 .\ClaudeCodeInstaller.exe --dry-run --unattended
 
 # Silent provisioning with an explicit API key and custom Opus model
-.\ClaudeCodeInstaller.exe --api-key "<YOUR_API_KEY>" --opus-model "gemini-3.7-flash[1m]" --unattended
+.\ClaudeCodeInstaller.exe --api-key "<YOUR_API_KEY>" --opus-model "thinkingmachines/inkling-2-small:floor" --unattended
 
 # Update Claude Code, marketplaces, plugins, and user settings only
 .\ClaudeCodeInstaller.exe --update-only
