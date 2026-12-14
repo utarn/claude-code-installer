@@ -23,7 +23,7 @@ public sealed class ClaudeSettingsManagerTests
         Assert.Empty(result.Warnings);
         Assert.True(File.Exists(manager.SettingsFilePath));
         Assert.True(File.Exists(manager.ClaudeJsonFilePath));
-        Assert.Equal(4, result.SeededRuleAndSkillPaths.Count);
+        Assert.Equal(5, result.SeededRuleAndSkillPaths.Count);
 
         // Verify UTF-8 without BOM on all written files
         AssertUtf8WithoutBom(manager.SettingsFilePath);
@@ -105,6 +105,9 @@ public sealed class ClaudeSettingsManagerTests
         Assert.Equal(
             RuleTemplates.WebSearchRuleMarkdown,
             File.ReadAllText(Path.Combine(manager.ClaudeDirectoryPath, "rules", "web-search.md"), Encoding.UTF8));
+        Assert.Equal(
+            RuleTemplates.ModelRoutingRuleMarkdown,
+            File.ReadAllText(Path.Combine(manager.ClaudeDirectoryPath, "rules", "model-routing.md"), Encoding.UTF8));
         Assert.Equal(
             RuleTemplates.FindDocsSkillMarkdown,
             File.ReadAllText(Path.Combine(manager.ClaudeDirectoryPath, "skills", "find-docs", "SKILL.md"), Encoding.UTF8));

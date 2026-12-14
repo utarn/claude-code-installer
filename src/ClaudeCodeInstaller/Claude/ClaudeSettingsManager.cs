@@ -258,6 +258,7 @@ public sealed class ClaudeSettingsManager
         (Path.Combine(ClaudeDirectoryPath, "rules", "context7.md"), RuleTemplates.Context7RuleMarkdown),
         (Path.Combine(ClaudeDirectoryPath, "rules", "gitlab-mr-waiting.md"), RuleTemplates.GitLabMrWaitingRuleMarkdown),
         (Path.Combine(ClaudeDirectoryPath, "rules", "web-search.md"), RuleTemplates.WebSearchRuleMarkdown),
+        (Path.Combine(ClaudeDirectoryPath, "rules", "model-routing.md"), RuleTemplates.ModelRoutingRuleMarkdown),
         (Path.Combine(ClaudeDirectoryPath, "skills", "find-docs", "SKILL.md"), RuleTemplates.FindDocsSkillMarkdown)
     ];
 

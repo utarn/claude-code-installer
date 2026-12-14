@@ -82,6 +82,21 @@ public static class RuleTemplates
         """";
 
     /// <summary>
+    /// User rule written to <c>~/.claude/rules/model-routing.md</c>.
+    /// </summary>
+    public const string ModelRoutingRuleMarkdown =
+        """"
+        # Model routing rule
+
+        The Opus model is reserved for tasks about design and graphics only. For every other task — including all coding, debugging, refactoring, testing, and general work — always use Sonnet.
+
+        ## How to apply
+
+        - Design and graphics tasks (UI/UX design, visual layout, illustration, image or design asset work): use Opus.
+        - Everything else, especially coding: use Sonnet. When spawning subagents or choosing a model tier explicitly, pick Sonnet unless the task is purely design/graphics.
+        """";
+
+    /// <summary>
     /// User skill written to <c>~/.claude/skills/find-docs/SKILL.md</c>.
     /// </summary>
     public const string FindDocsSkillMarkdown =

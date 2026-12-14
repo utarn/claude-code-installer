@@ -29,6 +29,7 @@ Running `ClaudeCodeInstaller.exe` executes an idempotent 5-step pipeline:
      - `~/.claude/rules/context7.md` (Context7 live library documentation lookup rule)
      - `~/.claude/rules/gitlab-mr-waiting.md` (active GitLab MR/pipeline polling rule)
      - `~/.claude/rules/web-search.md` (`bdata` CLI web search rule)
+     - `~/.claude/rules/model-routing.md` (Opus reserved for design/graphics; Sonnet for everything else, including coding)
      - `~/.claude/skills/find-docs/SKILL.md` (`find-docs` skill powered by `npx ctx7@latest`)
 5. **Plugin Marketplaces, `utarn-skills@utarn` & Official Claude Code Plugins**
    - Registers configured GitHub marketplaces (`utarn/engineer-skills`, `handgemacht-ai/done`), runs `claude plugin marketplace update`, installs or updates `utarn-skills@utarn` first followed by all configured official and third-party plugins (including `brightdata-plugin@claude-plugins-official`) in `user` scope, and disables unwanted plugins listed in `DisabledPlugins`.
@@ -129,7 +130,7 @@ All keys reside under `<configuration><appSettings>` in `ClaudeCodeInstaller.exe
 | `WslDistroName` | `string` | `Ubuntu` | WSL distribution name passed to `wsl --install -d <name> --no-launch`. |
 | `InstallClaudeCode` | `bool` | `true` | Install or update the native Claude Code CLI (`claude`). |
 | `InstallAndUpdatePlugins` | `bool` | `true` | Register/refresh plugin marketplaces and install/update/disable configured plugins. |
-| `InstallUserRules` | `bool` | `true` | Seed user rules (`context7.md`, `gitlab-mr-waiting.md`, `web-search.md`) and `find-docs/SKILL.md`. |
+| `InstallUserRules` | `bool` | `true` | Seed user rules (`context7.md`, `gitlab-mr-waiting.md`, `web-search.md`, `model-routing.md`) and `find-docs/SKILL.md`. |
 | `ConfigureTerminalAndPwshProfile` | `bool` | `true` | Set Windows Terminal `defaultProfile` to PowerShell 7 and add `ccc`/`cccc` shortcuts. |
 
 ### 6. Installer Download URLs
