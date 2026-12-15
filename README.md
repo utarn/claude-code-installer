@@ -102,7 +102,7 @@ All keys reside under `<configuration><appSettings>` in `ClaudeCodeInstaller.exe
 | `Theme` | `string` | `dark` | Claude Code color theme (`theme`). |
 | `AutoCompactEnabled` | `bool` | `true` | Enables automatic context compaction (`autoCompactEnabled`). |
 | `DeniedPermissions` | `csv` | `EnterPlanMode,ExitPlanMode,DesignSync,NotebookEdit,SendMessage,PushNotification,RemoteTrigger,ReportFindings,ScheduleWakeup,AskUserQuestion,CronCreate,CronDelete,CronList` | Comma-separated tool names written to `permissions.deny`. |
-| `ModelSettingsJson` | `json` | `{"deepseek-flash-latest":{"effortLevel":"medium"},"glm-latest":{"effortLevel":"high"},"gemini-3.7-flash":{"effortLevel":"high"}}` | JSON object deep-merged into `modelSettings`. |
+| `ModelSettingsJson` | `json` | `{"deepseek/deepseek-v4.1-flash-1214":{"effortLevel":"medium"},"glm-latest":{"effortLevel":"high"},"gemini-3.7-flash":{"effortLevel":"high"}}` | JSON object deep-merged into `modelSettings`. |
 
 ### 4. Plugin Marketplaces & Plugins
 

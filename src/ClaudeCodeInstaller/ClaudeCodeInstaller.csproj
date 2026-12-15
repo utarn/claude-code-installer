@@ -17,7 +17,7 @@
     <DebugType>embedded</DebugType>
 
     <!-- Assembly metadata -->
-    <Version>1.0.2</Version>
+    <Version>1.0.3</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>Claude Code Auto-Installer</Product>
     <Company>NEW TECHNOLOGY INFORMATION CO., LTD.</Company>

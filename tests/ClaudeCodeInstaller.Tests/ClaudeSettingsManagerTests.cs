@@ -68,7 +68,7 @@ public sealed class ClaudeSettingsManagerTests
 
         // modelSettings
         JsonObject modelSettings = settings["modelSettings"]!.AsObject();
-        Assert.Equal("medium", modelSettings["deepseek-flash-latest"]?["effortLevel"]?.GetValue<string>());
+        Assert.Equal("medium", modelSettings["deepseek/deepseek-v4.1-flash-1214"]?["effortLevel"]?.GetValue<string>());
         Assert.Equal("high", modelSettings["glm-latest"]?["effortLevel"]?.GetValue<string>());
         Assert.Equal("high", modelSettings["gemini-3.7-flash"]?["effortLevel"]?.GetValue<string>());
 

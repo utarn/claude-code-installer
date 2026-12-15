@@ -37,7 +37,7 @@ public static class DefaultValues
         "EnterPlanMode,ExitPlanMode,DesignSync,NotebookEdit,SendMessage,PushNotification,RemoteTrigger,ReportFindings,ScheduleWakeup,AskUserQuestion,CronCreate,CronDelete,CronList";
 
     public const string ModelSettingsJson =
-        """{"deepseek-flash-latest":{"effortLevel":"medium"},"glm-latest":{"effortLevel":"high"},"gemini-3.7-flash":{"effortLevel":"high"}}""";
+        """{"deepseek/deepseek-v4.1-flash-1214":{"effortLevel":"medium"},"glm-latest":{"effortLevel":"high"},"gemini-3.7-flash":{"effortLevel":"high"}}""";
 
     // 4. Plugin Marketplaces & Plugins
     public const string Marketplaces =
