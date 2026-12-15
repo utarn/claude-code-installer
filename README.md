@@ -79,9 +79,9 @@ All keys reside under `<configuration><appSettings>` in `ClaudeCodeInstaller.exe
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
 | `DefaultOpusModel` | `string` | `thinkingmachines/inkling-2-small:floor` | Model mapped to `env.ANTHROPIC_DEFAULT_OPUS_MODEL`. |
-| `DefaultSonnetModel` | `string` | `deepseek/deepseek-v4.1-flash-1017:floor` | Model mapped to `env.ANTHROPIC_DEFAULT_SONNET_MODEL`. |
-| `DefaultHaikuModel` | `string` | `deepseek/deepseek-v4.1-flash-1017:floor` | Model mapped to `env.ANTHROPIC_DEFAULT_HAIKU_MODEL`. |
-| `SubagentModel` | `string` | `deepseek/deepseek-v4.1-flash-1017:floor` | Model mapped to `env.CLAUDE_CODE_SUBAGENT_MODEL`. |
+| `DefaultSonnetModel` | `string` | `deepseek/deepseek-v4.1-flash-1214` | Model mapped to `env.ANTHROPIC_DEFAULT_SONNET_MODEL`. |
+| `DefaultHaikuModel` | `string` | `deepseek/deepseek-v4.1-flash-1214` | Model mapped to `env.ANTHROPIC_DEFAULT_HAIKU_MODEL`. |
+| `SubagentModel` | `string` | `deepseek/deepseek-v4.1-flash-1214` | Model mapped to `env.CLAUDE_CODE_SUBAGENT_MODEL`. |
 | `DisableUnknownModelWindowEnforcement` | `bool` | `true` | Sets `env.CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT` (`"true"`/`"false"`). |
 
 ### 3. Claude Code Preferences (`~/.claude/settings.json` & `~/.claude.json`)

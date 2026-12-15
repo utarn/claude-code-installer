@@ -13,9 +13,9 @@ public static class DefaultValues
 
     // 2. Model Routing & Context Window Settings
     public const string DefaultOpusModel = "thinkingmachines/inkling-2-small:floor";
-    public const string DefaultSonnetModel = "deepseek/deepseek-v4.1-flash-1017:floor";
-    public const string DefaultHaikuModel = "deepseek/deepseek-v4.1-flash-1017:floor";
-    public const string SubagentModel = "deepseek/deepseek-v4.1-flash-1017:floor";
+    public const string DefaultSonnetModel = "deepseek/deepseek-v4.1-flash-1214";
+    public const string DefaultHaikuModel = "deepseek/deepseek-v4.1-flash-1214";
+    public const string SubagentModel = "deepseek/deepseek-v4.1-flash-1214";
     public const bool DisableUnknownModelWindowEnforcement = true;
 
     // 3. Claude Code Preferences

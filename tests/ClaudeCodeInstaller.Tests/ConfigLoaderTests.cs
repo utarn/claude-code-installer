@@ -24,9 +24,9 @@ public sealed class ConfigLoaderTests
         Assert.Equal(3_000_000, config.ApiTimeoutMs);
 
         Assert.Equal("thinkingmachines/inkling-2-small:floor", config.DefaultOpusModel);
-        Assert.Equal("deepseek/deepseek-v4.1-flash-1017:floor", config.DefaultSonnetModel);
-        Assert.Equal("deepseek/deepseek-v4.1-flash-1017:floor", config.DefaultHaikuModel);
-        Assert.Equal("deepseek/deepseek-v4.1-flash-1017:floor", config.SubagentModel);
+        Assert.Equal("deepseek/deepseek-v4.1-flash-1214", config.DefaultSonnetModel);
+        Assert.Equal("deepseek/deepseek-v4.1-flash-1214", config.DefaultHaikuModel);
+        Assert.Equal("deepseek/deepseek-v4.1-flash-1214", config.SubagentModel);
         Assert.True(config.DisableUnknownModelWindowEnforcement);
 
         Assert.Equal("opus", config.PrimaryModel);
