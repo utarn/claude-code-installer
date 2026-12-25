@@ -62,7 +62,7 @@ public static class ConfigLoader
 
         if (!string.IsNullOrWhiteSpace(effectiveProcessPath))
         {
-            string fileName = Path.GetFileName(effectiveProcessPath);
+            string fileName = GetPortableFileName(effectiveProcessPath);
             if (!IsManagedHostExecutable(fileName))
             {
                 return $"{effectiveProcessPath}.config";
@@ -273,6 +273,12 @@ public static class ConfigLoader
         }
 
         return result;
+    }
+
+    private static string GetPortableFileName(string path)
+    {
+        int separatorIndex = path.LastIndexOfAny(['\\', '/']);
+        return separatorIndex >= 0 ? path[(separatorIndex + 1)..] : path;
     }
 
     private static bool IsManagedHostExecutable(string fileName) =>

@@ -140,7 +140,10 @@ public static class PathRefresher
             return string.Empty;
         }
 
-        string cleaned = path.Trim().Trim('"').Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar);
+        char separator = Path.DirectorySeparatorChar;
+        string cleaned = path.Trim().Trim('"')
+            .Replace('\\', separator)
+            .Replace('/', separator);
 
         try
         {
