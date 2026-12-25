@@ -16,6 +16,8 @@ public sealed partial class TerminalProfileConfigurator
     public const string ComponentDisplayName = "Terminal & PowerShell Profile";
     public const string PowerShellCoreProfileSource = "Windows.Terminal.PowershellCore";
     public const string BuiltInPowerShellCoreGuid = "{574e775e-4f2a-5b96-ac1e-a2962a402336}";
+    public const string BuiltInWindowsPowerShellGuid = "{61c54bbd-c2c6-5271-96e7-009a87ff44bf}";
+    public const string NerdFontFace = "CaskaydiaCove NF";
 
     public const string CccFunctionLine = "function ccc  { claude --dangerously-skip-permissions @args }";
     public const string CcccFunctionLine = "function cccc { claude --dangerously-skip-permissions --continue @args }";
@@ -261,12 +263,27 @@ public sealed partial class TerminalProfileConfigurator
             return false;
         }
 
+        bool changed = false;
+
         string? currentDefault = root["defaultProfile"] is JsonValue defaultVal &&
                                  defaultVal.TryGetValue<string>(out string? currentStr)
             ? currentStr
             : null;
+        if (!string.Equals(currentDefault, pwshGuid, StringComparison.OrdinalIgnoreCase))
+        {
+            changed = true;
+            if (!dryRun)
+            {
+                root["defaultProfile"] = pwshGuid;
+            }
+        }
 
-        if (string.Equals(currentDefault, pwshGuid, StringComparison.OrdinalIgnoreCase))
+        if (EnsureTerminalFontFace(root, NerdFontFace, dryRun))
+        {
+            changed = true;
+        }
+
+        if (!changed)
         {
             return false;
         }
@@ -276,9 +293,106 @@ public sealed partial class TerminalProfileConfigurator
             return true;
         }
 
-        root["defaultProfile"] = pwshGuid;
         string updatedJson = root.ToJsonString(FormattedJsonSerializerOptions) + Environment.NewLine;
         File.WriteAllText(settingsPath, updatedJson, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        return true;
+    }
+
+    private static bool EnsureTerminalFontFace(JsonObject root, string face, bool dryRun)
+    {
+        bool changed = false;
+
+        if (root["profiles"] is JsonObject profilesObj)
+        {
+            JsonObject? defaultsObj = profilesObj["defaults"] as JsonObject;
+            if (defaultsObj is null)
+            {
+                changed = true;
+                if (!dryRun)
+                {
+                    defaultsObj = new JsonObject();
+                    profilesObj["defaults"] = defaultsObj;
+                }
+            }
+
+            if (defaultsObj is not null && EnsureFontFaceOnObject(defaultsObj, face, dryRun))
+            {
+                changed = true;
+            }
+            else if (defaultsObj is null)
+            {
+                // Dry-run: defaults missing, so the font face change is already accounted for above.
+            }
+
+            if (profilesObj["list"] is JsonArray list)
+            {
+                changed |= EnsureFontFaceOnPowerShellProfiles(list, face, dryRun);
+            }
+        }
+        else if (root["profiles"] is JsonArray legacyList)
+        {
+            changed |= EnsureFontFaceOnPowerShellProfiles(legacyList, face, dryRun);
+        }
+
+        return changed;
+    }
+
+    private static bool EnsureFontFaceOnPowerShellProfiles(JsonArray list, string face, bool dryRun)
+    {
+        bool changed = false;
+        foreach (JsonNode? item in list)
+        {
+            if (item is not JsonObject profileObj)
+            {
+                continue;
+            }
+
+            string? guid = GetStringProperty(profileObj, "guid");
+            string? source = GetStringProperty(profileObj, "source");
+            string? commandLine = GetStringProperty(profileObj, "commandline");
+            bool isPowerShellProfile =
+                string.Equals(guid, BuiltInPowerShellCoreGuid, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(guid, BuiltInWindowsPowerShellGuid, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(source, PowerShellCoreProfileSource, StringComparison.OrdinalIgnoreCase) ||
+                (!string.IsNullOrWhiteSpace(commandLine) && ContainsPwshExecutable(commandLine)) ||
+                (!string.IsNullOrWhiteSpace(commandLine) &&
+                 commandLine.Contains("powershell.exe", StringComparison.OrdinalIgnoreCase));
+
+            if (!isPowerShellProfile)
+            {
+                continue;
+            }
+
+            if (EnsureFontFaceOnObject(profileObj, face, dryRun))
+            {
+                changed = true;
+            }
+        }
+
+        return changed;
+    }
+
+    private static bool EnsureFontFaceOnObject(JsonObject owner, string face, bool dryRun)
+    {
+        JsonObject? fontObj = owner["font"] as JsonObject;
+        string? currentFace = fontObj is not null ? GetStringProperty(fontObj, "face") : null;
+        if (string.Equals(currentFace, face, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (dryRun)
+        {
+            return true;
+        }
+
+        if (fontObj is null)
+        {
+            fontObj = new JsonObject();
+            owner["font"] = fontObj;
+        }
+
+        fontObj["face"] = face;
         return true;
     }
 

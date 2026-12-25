@@ -1468,6 +1468,147 @@ function global:undo { hc-checkpoint undo @args }
     Add-Result 'PowerShell profile functions' 'installed' 'profile.ps1'
 }
 
+
+function Invoke-ShellCustomization {
+    Write-Section 'Shell customization - Cascadia Code Nerd Font & Oh My Posh M365Princess'
+
+    $fontDir = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Fonts'
+    $fontRegular = Join-Path $fontDir 'CaskaydiaCoveNerdFont-Regular.ttf'
+    if (Test-Path -LiteralPath $fontRegular) {
+        Write-Skip ("Cascadia Code Nerd Font already installed: " + $fontRegular)
+        Add-Result 'Cascadia Code Nerd Font' 'skip' $fontRegular
+    } elseif ($DryRun) {
+        Write-Dry 'Would download latest CascadiaCode.zip from Nerd Fonts and install CaskaydiaCove NF per-user.'
+        Add-Result 'Cascadia Code Nerd Font' 'dry-run' 'Nerd Fonts CascadiaCode.zip'
+    } else {
+        try {
+            $release = Get-HttpString -Uri 'https://api.github.com/repos/ryanoasis/nerd-fonts/releases/latest' | ConvertFrom-Json
+            $asset = $null
+            foreach ($a in $release.assets) { if ($a.name -eq 'CascadiaCode.zip') { $asset = $a; break } }
+            if (-not $asset) { throw 'CascadiaCode.zip asset not found in latest Nerd Fonts release.' }
+            $zip = Join-Path $env:TEMP 'CascadiaCode.zip'
+            Invoke-DownloadFile -Uri $asset.browser_download_url -OutFile $zip
+            $extract = Join-Path $env:TEMP ('nerd-font-' + [guid]::NewGuid().ToString('N'))
+            Ensure-Directory $extract
+            Expand-Archive -Force -LiteralPath $zip -DestinationPath $extract
+            Ensure-Directory $fontDir
+            $regPath = 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Fonts'
+            if (-not (Test-Path $regPath)) { New-Item -Path $regPath -Force | Out-Null }
+            $count = 0
+            foreach ($ttf in Get-ChildItem -Recurse -Filter '*.ttf' -LiteralPath $extract) {
+                $dest = Join-Path $fontDir $ttf.Name
+                Copy-Item -Force -LiteralPath $ttf.FullName -Destination $dest
+                $stem = [IO.Path]::GetFileNameWithoutExtension($ttf.Name)
+                $variant = 'CaskaydiaCove NF'
+                if ($stem -like 'CaskaydiaCoveNerdFontMono-*') { $variant = 'CaskaydiaCove NFM' }
+                elseif ($stem -like 'CaskaydiaCoveNerdFontPropo-*') { $variant = 'CaskaydiaCove NFP' }
+                $style = $stem.Substring($stem.IndexOf('-') + 1).Replace('Italic', ' Italic').Trim()
+                $label = ($variant + ' ' + $style + ' (TrueType)')
+                New-ItemProperty -Path $regPath -Name $label -Value $dest -PropertyType String -Force | Out-Null
+                $count++
+            }
+            Remove-Item -Recurse -Force -LiteralPath $extract -ErrorAction SilentlyContinue
+            Remove-Item -Force -LiteralPath $zip -ErrorAction SilentlyContinue
+            Write-Done ("Installed Cascadia Code Nerd Font (" + $count + " files)")
+            Add-Result 'Cascadia Code Nerd Font' 'installed' ("$count files")
+        } catch {
+            Write-Warn ("Nerd Font install failed: " + $_.Exception.Message)
+            Add-Result 'Cascadia Code Nerd Font' 'failed' $_.Exception.Message
+        }
+    }
+
+    $omp = Resolve-CommandOrPath -Command 'oh-my-posh.exe' -Paths @('%LOCALAPPDATA%\Programs\oh-my-posh\bin\oh-my-posh.exe', '%LOCALAPPDATA%\Microsoft\WindowsApps\oh-my-posh.exe')
+    if ($null -eq $omp) {
+        if ($DryRun) {
+            Write-Dry 'Would install Oh My Posh via winget JanDeDobbeleer.OhMyPosh.'
+            Add-Result 'Oh My Posh' 'dry-run' 'winget:JanDeDobbeleer.OhMyPosh'
+        } else {
+            Ensure-WingetPackage -Name 'Oh My Posh' -Id 'JanDeDobbeleer.OhMyPosh' -Command 'oh-my-posh.exe' -Paths @('%LOCALAPPDATA%\Programs\oh-my-posh\bin\oh-my-posh.exe', '%LOCALAPPDATA%\Microsoft\WindowsApps\oh-my-posh.exe')
+            Update-HCPathFromRegistry
+        }
+    } else {
+        Write-Skip ("Oh My Posh already present ($omp)")
+        Add-Result 'Oh My Posh' 'skip' $omp
+    }
+
+    $themePath = Join-Path $env:USERPROFILE '.config\oh-my-posh\M365Princess.omp.json'
+    $themeValid = $false
+    if (Test-Path -LiteralPath $themePath) {
+        try { Get-Content -LiteralPath $themePath -Raw | ConvertFrom-Json | Out-Null; $themeValid = $true } catch { $themeValid = $false }
+    }
+    if ($themeValid) {
+        Write-Skip ("Oh My Posh theme already present: " + $themePath)
+        Add-Result 'Oh My Posh theme' 'skip' $themePath
+    } elseif ($DryRun) {
+        Write-Dry ("Would download M365Princess theme to " + $themePath)
+        Add-Result 'Oh My Posh theme' 'dry-run' $themePath
+    } else {
+        try {
+            $themeJson = Get-HttpString -Uri 'https://raw.githubusercontent.com/JanDeDobbeleer/oh-my-posh/main/themes/M365Princess.omp.json'
+            $themeJson | ConvertFrom-Json | Out-Null
+            Ensure-Directory (Split-Path -Parent $themePath)
+            Set-Content -LiteralPath $themePath -Value $themeJson -Encoding UTF8
+            Write-Done ("Downloaded M365Princess theme: " + $themePath)
+            Add-Result 'Oh My Posh theme' 'installed' $themePath
+        } catch {
+            Write-Warn ("Theme download failed: " + $_.Exception.Message)
+            Add-Result 'Oh My Posh theme' 'failed' $_.Exception.Message
+        }
+    }
+
+    $initLine = 'oh-my-posh init pwsh --config "$HOME\.config\oh-my-posh\M365Princess.omp.json" | Invoke-Expression'
+    foreach ($profilePath in @((Join-Path $env:USERPROFILE 'Documents\PowerShell\Microsoft.PowerShell_profile.ps1'), (Join-Path $env:USERPROFILE 'Documents\WindowsPowerShell\Microsoft.PowerShell_profile.ps1'))) {
+        $content = if (Test-Path -LiteralPath $profilePath) { [IO.File]::ReadAllText($profilePath) } else { '' }
+        if ($content -match 'oh-my-posh\s+init' -and $content -match 'M365Princess') {
+            continue
+        }
+        if ($DryRun) {
+            Write-Dry ("Would configure Oh My Posh M365Princess in " + $profilePath)
+            continue
+        }
+        if ($content -match '(?m)^\s*oh-my-posh\s+init\s+(?:pwsh|powershell)\b.*$') {
+            $content = [regex]::Replace($content, '(?m)^\s*oh-my-posh\s+init\s+(?:pwsh|powershell)\b.*$', $initLine)
+        } else {
+            if ($content -and -not $content.EndsWith("`n")) { $content += "`r`n" }
+            if ($content) { $content += "`r`n" }
+            $content += "# Oh My Posh`r`n$initLine`r`n"
+        }
+        Ensure-Directory (Split-Path -Parent $profilePath)
+        [IO.File]::WriteAllText($profilePath, $content, (New-Object System.Text.UTF8Encoding($false)))
+        Write-Done ("Configured M365Princess in " + $profilePath)
+    }
+
+    $face = 'CaskaydiaCove NF'
+    $wtPaths = @(
+        (Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json'),
+        (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows Terminal\settings.json')
+    )
+    foreach ($wtPath in $wtPaths) {
+        if (-not (Test-Path -LiteralPath $wtPath)) { continue }
+        try {
+            $wt = Get-Content -LiteralPath $wtPath -Raw | ConvertFrom-Json
+            $changed = $false
+            if ($wt.profiles -and $wt.profiles.defaults) {
+                if (-not $wt.profiles.defaults.font) { $wt.profiles.defaults | Add-Member -NotePropertyName font -NotePropertyValue ([pscustomobject]@{}) -Force }
+                if ($wt.profiles.defaults.font.face -ne $face) { $wt.profiles.defaults.font | Add-Member -NotePropertyName face -NotePropertyValue $face -Force; $changed = $true }
+            }
+            if ($wt.profiles -and $wt.profiles.list) {
+                foreach ($pr in $wt.profiles.list) {
+                    $isPs = ($pr.guid -in @('{61c54bbd-c2c6-5271-96e7-009a87ff44bf}','{574e775e-4f2a-5b96-ac1e-a2962a402336}')) -or ($pr.source -eq 'Windows.Terminal.PowershellCore') -or ($pr.commandline -match 'powershell\.exe|pwsh')
+                    if ($isPs) {
+                        if (-not $pr.font) { $pr | Add-Member -NotePropertyName font -NotePropertyValue ([pscustomobject]@{}) -Force }
+                        if ($pr.font.face -ne $face) { $pr.font | Add-Member -NotePropertyName face -NotePropertyValue $face -Force; $changed = $true }
+                    }
+                }
+            }
+            if ($changed) {
+                if ($DryRun) { Write-Dry ("Would set Windows Terminal font face to $face in " + $wtPath) }
+                else { $wt | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $wtPath -Encoding UTF8; Write-Done ("Set Windows Terminal font face to $face in " + $wtPath) }
+            }
+        } catch { Write-Warn ("Windows Terminal settings update failed: " + $_.Exception.Message) }
+    }
+}
+
 # =============================================================================
 # Block 4 - PostgreSQL and pgAdmin
 # =============================================================================
@@ -1603,6 +1744,7 @@ try {
     Update-HCPathFromRegistry
     Invoke-Block1
     Invoke-Block2
+    Invoke-ShellCustomization
     Invoke-Block3
     Invoke-Block4
 } catch {

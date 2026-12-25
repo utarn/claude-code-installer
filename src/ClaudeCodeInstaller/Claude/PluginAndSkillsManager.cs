@@ -105,7 +105,7 @@ public sealed partial class PluginAndSkillsManager
 
             foreach (string pluginId in distinctDisabled)
             {
-                ConsoleUi.WriteInfo($"[Dry-Run] Would ensure plugin '{pluginId}' is disabled in user scope if installed and enabled.");
+                ConsoleUi.WriteInfo($"[Dry-Run] Would install/update plugin '{pluginId}' in user scope, then ensure it is disabled.");
             }
 
             return new PluginSyncSummary(0, false, installedPlugins, updatedPlugins, disabledPlugins, warnings);
@@ -204,7 +204,7 @@ public sealed partial class PluginAndSkillsManager
             ConsoleUi.WriteWarning(warn);
         }
 
-        // Step 3 — Install & Update utarn Skills + Enabled Plugins
+        // Step 3 — Install & Update all configured plugins (utarn skills first); enabled stay enabled, disabled stay disabled
         ct.ThrowIfCancellationRequested();
         ProcessResult pluginListResult = await _processRunner.RunAsync(
             resolvedClaude,
@@ -230,15 +230,23 @@ public sealed partial class PluginAndSkillsManager
             currentPlugins = ParseInstalledPluginsJson(pluginListResult.StdOut, out _);
         }
 
-        foreach (string pluginId in orderedEnabled)
+        var enabledSet = new HashSet<string>(orderedEnabled, StringComparer.OrdinalIgnoreCase);
+        List<string> orderedAll = OrderEnabledPlugins(orderedEnabled.Concat(distinctDisabled));
+        var userScopeState = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        foreach (InstalledPluginInfo plugin in currentPlugins)
+        {
+            if (plugin.Scope.Equals("user", StringComparison.OrdinalIgnoreCase))
+            {
+                userScopeState[plugin.Id] = plugin.Enabled;
+            }
+        }
+
+        foreach (string pluginId in orderedAll)
         {
             ct.ThrowIfCancellationRequested();
+            bool isEnabledTarget = enabledSet.Contains(pluginId);
 
-            InstalledPluginInfo? userScoped = currentPlugins.FirstOrDefault(
-                p => p.Id.Equals(pluginId, StringComparison.OrdinalIgnoreCase) &&
-                     p.Scope.Equals("user", StringComparison.OrdinalIgnoreCase));
-
-            if (userScoped is null)
+            if (!userScopeState.ContainsKey(pluginId))
             {
                 ConsoleUi.WriteInfo($"Installing plugin '{pluginId}' (user scope)...");
                 ProcessResult installResult = await _processRunner.RunAsync(
@@ -250,6 +258,7 @@ public sealed partial class PluginAndSkillsManager
                 if (installResult.IsSuccess)
                 {
                     installedPlugins.Add(pluginId);
+                    userScopeState[pluginId] = true;
                     ConsoleUi.WriteSuccess($"Installed '{pluginId}'.");
                 }
                 else
@@ -257,6 +266,7 @@ public sealed partial class PluginAndSkillsManager
                     string warn = $"Failed to install plugin '{pluginId}': {FormatFailureDetail(installResult)}";
                     warnings.Add(warn);
                     ConsoleUi.WriteWarning(warn);
+                    continue;
                 }
             }
             else
@@ -279,62 +289,51 @@ public sealed partial class PluginAndSkillsManager
                     warnings.Add(warn);
                     ConsoleUi.WriteWarning(warn);
                 }
+            }
 
-                if (!userScoped.Enabled)
+            bool currentlyEnabled = userScopeState.TryGetValue(pluginId, out bool enabledState) && enabledState;
+            if (isEnabledTarget && !currentlyEnabled)
+            {
+                ConsoleUi.WriteInfo($"Enabling plugin '{pluginId}' (user scope)...");
+                ProcessResult enableResult = await _processRunner.RunAsync(
+                    resolvedClaude,
+                    ["plugin", "enable", pluginId, "--scope", "user"],
+                    timeout: DefaultCommandTimeout,
+                    cancellationToken: ct).ConfigureAwait(false);
+
+                if (enableResult.IsSuccess)
                 {
-                    ConsoleUi.WriteInfo($"Enabling previously disabled plugin '{pluginId}' (user scope)...");
-                    ProcessResult enableResult = await _processRunner.RunAsync(
-                        resolvedClaude,
-                        ["plugin", "enable", pluginId, "--scope", "user"],
-                        timeout: DefaultCommandTimeout,
-                        cancellationToken: ct).ConfigureAwait(false);
-
-                    if (enableResult.IsSuccess)
-                    {
-                        ConsoleUi.WriteSuccess($"Enabled '{pluginId}'.");
-                    }
-                    else
-                    {
-                        string warn = $"Failed to enable plugin '{pluginId}': {FormatFailureDetail(enableResult)}";
-                        warnings.Add(warn);
-                        ConsoleUi.WriteWarning(warn);
-                    }
+                    userScopeState[pluginId] = true;
+                    ConsoleUi.WriteSuccess($"Enabled '{pluginId}'.");
+                }
+                else
+                {
+                    string warn = $"Failed to enable plugin '{pluginId}': {FormatFailureDetail(enableResult)}";
+                    warnings.Add(warn);
+                    ConsoleUi.WriteWarning(warn);
                 }
             }
-        }
-
-        // Step 4 — Disable Configured Disabled Plugins
-        foreach (string disabledPluginId in distinctDisabled)
-        {
-            ct.ThrowIfCancellationRequested();
-
-            bool isInstalledAndEnabledInUserScope = currentPlugins.Any(
-                p => p.Id.Equals(disabledPluginId, StringComparison.OrdinalIgnoreCase) &&
-                     p.Scope.Equals("user", StringComparison.OrdinalIgnoreCase) &&
-                     p.Enabled);
-
-            if (!isInstalledAndEnabledInUserScope)
+            else if (!isEnabledTarget && currentlyEnabled)
             {
-                continue;
-            }
+                ConsoleUi.WriteInfo($"Disabling plugin '{pluginId}' (user scope)...");
+                ProcessResult disableResult = await _processRunner.RunAsync(
+                    resolvedClaude,
+                    ["plugin", "disable", pluginId, "--scope", "user"],
+                    timeout: DefaultCommandTimeout,
+                    cancellationToken: ct).ConfigureAwait(false);
 
-            ConsoleUi.WriteInfo($"Disabling plugin '{disabledPluginId}' (user scope)...");
-            ProcessResult disableResult = await _processRunner.RunAsync(
-                resolvedClaude,
-                ["plugin", "disable", disabledPluginId, "--scope", "user"],
-                timeout: DefaultCommandTimeout,
-                cancellationToken: ct).ConfigureAwait(false);
-
-            if (disableResult.IsSuccess)
-            {
-                disabledPlugins.Add(disabledPluginId);
-                ConsoleUi.WriteSuccess($"Disabled '{disabledPluginId}'.");
-            }
-            else
-            {
-                string warn = $"Failed to disable plugin '{disabledPluginId}': {FormatFailureDetail(disableResult)}";
-                warnings.Add(warn);
-                ConsoleUi.WriteWarning(warn);
+                if (disableResult.IsSuccess)
+                {
+                    userScopeState[pluginId] = false;
+                    disabledPlugins.Add(pluginId);
+                    ConsoleUi.WriteSuccess($"Disabled '{pluginId}'.");
+                }
+                else
+                {
+                    string warn = $"Failed to disable plugin '{pluginId}': {FormatFailureDetail(disableResult)}";
+                    warnings.Add(warn);
+                    ConsoleUi.WriteWarning(warn);
+                }
             }
         }
 

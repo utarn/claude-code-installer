@@ -169,6 +169,7 @@ public static class ConfigLoader
         sb.AppendLine($"""    <add key="InstallClaudeCode" value="{BoolStr(DefaultValues.InstallClaudeCode)}" />""");
         sb.AppendLine($"""    <add key="InstallExtendedToolchain" value="{BoolStr(DefaultValues.InstallExtendedToolchain)}" />""");
         sb.AppendLine($"""    <add key="InstallAntigravityCli" value="{BoolStr(DefaultValues.InstallAntigravityCli)}" />""");
+        sb.AppendLine($"""    <add key="InstallShellCustomization" value="{BoolStr(DefaultValues.InstallShellCustomization)}" />""");
         sb.AppendLine($"""    <add key="InstallAndUpdatePlugins" value="{BoolStr(DefaultValues.InstallAndUpdatePlugins)}" />""");
         sb.AppendLine($"""    <add key="InstallUserRules" value="{BoolStr(DefaultValues.InstallUserRules)}" />""");
         sb.AppendLine($"""    <add key="ConfigureTerminalAndPwshProfile" value="{BoolStr(DefaultValues.ConfigureTerminalAndPwshProfile)}" />""");
@@ -205,6 +206,7 @@ public static class ConfigLoader
           --skip-prereqs             Skip developer tools & CLI checks (Git, PS7, WT, VS Code, Node, gh, glab, bdata)
           --skip-extended-tools      Skip language toolchains, npm/Python packages, LSP runtimes, PostgreSQL, pgAdmin
           --skip-antigravity         Skip installing Antigravity CLI (agy) and syncing Claude skills/plugins
+          --skip-shell-customization Skip Cascadia Code Nerd Font, Oh My Posh M365Princess theme, and profile setup
           --install-wsl              Enable WSL 2 and Ubuntu WSL installation/check
           --wsl-distro <name>        Override WSL distribution name (default: Ubuntu; implies --install-wsl)
           --skip-wsl                 Disable WSL and Ubuntu WSL installation even if enabled in .exe.config
@@ -214,6 +216,7 @@ public static class ConfigLoader
           --uninstall                Uninstall only components recorded as installed by this installer
           --only-extended <match>    Install (or preview) a single matching winget-backed extended tool and exit
           --only-antigravity         Install/sync Antigravity CLI (agy) skills and plugins only, then exit
+          --only-shell-customization Install Cascadia Code Nerd Font, Oh My Posh M365Princess theme, and profiles only, then exit
           --generate-config [path]   Write a clean default .exe.config template and exit
           --help, -h                 Show this help message and exit
         """;
@@ -474,6 +477,7 @@ public static class ConfigLoader
         config.InstallClaudeCode = GetBool(settings, nameof(config.InstallClaudeCode), DefaultValues.InstallClaudeCode, warnings);
         config.InstallExtendedToolchain = GetBool(settings, nameof(config.InstallExtendedToolchain), DefaultValues.InstallExtendedToolchain, warnings);
         config.InstallAntigravityCli = GetBool(settings, nameof(config.InstallAntigravityCli), DefaultValues.InstallAntigravityCli, warnings);
+        config.InstallShellCustomization = GetBool(settings, nameof(config.InstallShellCustomization), DefaultValues.InstallShellCustomization, warnings);
         config.InstallAndUpdatePlugins = GetBool(settings, nameof(config.InstallAndUpdatePlugins), DefaultValues.InstallAndUpdatePlugins, warnings);
         config.InstallUserRules = GetBool(settings, nameof(config.InstallUserRules), DefaultValues.InstallUserRules, warnings);
         config.ConfigureTerminalAndPwshProfile = GetBool(
@@ -640,6 +644,10 @@ public static class ConfigLoader
                     config.InstallAntigravityCli = false;
                     break;
 
+                case "--skip-shell-customization":
+                    config.InstallShellCustomization = false;
+                    break;
+
                 case "--install-wsl":
                 case "--install-ubuntu-wsl":
                     config.InstallWsl = true;
@@ -687,6 +695,10 @@ public static class ConfigLoader
 
                 case "--only-antigravity":
                     config.OnlyAntigravity = true;
+                    break;
+
+                case "--only-shell-customization":
+                    config.OnlyShellCustomization = true;
                     break;
 
                 case "--generate-config":

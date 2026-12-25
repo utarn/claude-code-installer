@@ -291,8 +291,14 @@ public sealed class InstallersTests
             updatedWt["defaultProfile"]?.GetValue<string>());
         Assert.Equal("none", updatedWt["copyFormatting"]?.GetValue<string>());
         Assert.Equal(
-            "Cascadia Mono",
+            TerminalProfileConfigurator.NerdFontFace,
             updatedWt["profiles"]?["defaults"]?["font"]?["face"]?.GetValue<string>());
+        foreach (JsonNode? profile in updatedWt["profiles"]?["list"]!.AsArray()!)
+        {
+            Assert.Equal(
+                TerminalProfileConfigurator.NerdFontFace,
+                profile?["font"]?["face"]?.GetValue<string>());
+        }
 
         string profileAfterFirstRun = File.ReadAllText(configurator.PowerShellProfilePath, Encoding.UTF8);
         Assert.Contains("Set-PSReadLineOption -EditMode Windows", profileAfterFirstRun, StringComparison.Ordinal);

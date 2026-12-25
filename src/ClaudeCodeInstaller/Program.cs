@@ -119,6 +119,23 @@ internal static class Program
                 PauseOnExitIfAppropriate(config, isIsolatedTestRun);
                 return antigravityOnlyResult.Status == InstallStatus.Failed ? ExitError : ExitSuccess;
             }
+
+            if (config.OnlyShellCustomization)
+            {
+                var shellOnly = new ShellCustomizationService(
+                    runner,
+                    httpClient,
+                    userProfilePath,
+                    localAppDataPath,
+                    documentsPath,
+                    allowSystemWrites: !isIsolatedTestRun);
+                InstallStepResult shellOnlyResult = await shellOnly
+                    .InstallAndConfigureAsync(config, externalCancellationToken)
+                    .ConfigureAwait(false);
+                WriteToolchainCommandSummary("Shell customization", config.DryRun, [shellOnlyResult]);
+                PauseOnExitIfAppropriate(config, isIsolatedTestRun);
+                return shellOnlyResult.Status == InstallStatus.Failed ? ExitError : ExitSuccess;
+            }
             var runWarnings = new List<string>();
             var summarySteps = new List<InstallStepResult>(8);
 
@@ -186,6 +203,24 @@ internal static class Program
             if (terminalResult.Status == InstallStatus.Failed)
             {
                 runWarnings.Add($"{terminalResult.ComponentName}: {terminalResult.Message}");
+            }
+
+            if (!isIsolatedTestRun && config.InstallShellCustomization)
+            {
+                var shellCustomization = new ShellCustomizationService(
+                    runner,
+                    httpClient,
+                    userProfilePath,
+                    localAppDataPath,
+                    documentsPath);
+                InstallStepResult shellResult = await shellCustomization
+                    .InstallAndConfigureAsync(config, externalCancellationToken)
+                    .ConfigureAwait(false);
+                summarySteps.Add(shellResult);
+                if (shellResult.Status == InstallStatus.Failed)
+                {
+                    runWarnings.Add($"{shellResult.ComponentName}: {shellResult.Message}");
+                }
             }
 
             // Step 3/5 — Claude Code CLI (claude)
@@ -320,6 +355,11 @@ internal static class Program
         if (config.OnlyAntigravity)
         {
             activeFlags.Add("ONLY ANTIGRAVITY");
+        }
+
+        if (config.OnlyShellCustomization)
+        {
+            activeFlags.Add("ONLY SHELL CUSTOMIZATION");
         }
 
         if (config.SkipPrereqs)

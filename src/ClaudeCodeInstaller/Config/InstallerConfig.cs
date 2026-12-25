@@ -61,6 +61,7 @@ public sealed class InstallerConfig
     public bool InstallClaudeCode { get; set; } = DefaultValues.InstallClaudeCode;
     public bool InstallExtendedToolchain { get; set; } = DefaultValues.InstallExtendedToolchain;
     public bool InstallAntigravityCli { get; set; } = DefaultValues.InstallAntigravityCli;
+    public bool InstallShellCustomization { get; set; } = DefaultValues.InstallShellCustomization;
     public bool InstallAndUpdatePlugins { get; set; } = DefaultValues.InstallAndUpdatePlugins;
     public bool InstallUserRules { get; set; } = DefaultValues.InstallUserRules;
     public bool ConfigureTerminalAndPwshProfile { get; set; } = DefaultValues.ConfigureTerminalAndPwshProfile;
@@ -75,6 +76,7 @@ public sealed class InstallerConfig
     public bool Uninstall { get; set; }
     public string? OnlyExtendedTool { get; set; }
     public bool OnlyAntigravity { get; set; }
+    public bool OnlyShellCustomization { get; set; }
     public bool UpdateOnly { get; set; }
     public bool SkipPrereqs { get; set; }
     public string? GenerateConfigPath { get; set; }

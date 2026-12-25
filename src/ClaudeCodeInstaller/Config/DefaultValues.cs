@@ -65,6 +65,7 @@ public static class DefaultValues
     public const bool InstallClaudeCode = true;
     public const bool InstallExtendedToolchain = true;
     public const bool InstallAntigravityCli = true;
+    public const bool InstallShellCustomization = true;
     public const bool InstallAndUpdatePlugins = true;
     public const bool InstallUserRules = true;
     public const bool ConfigureTerminalAndPwshProfile = true;

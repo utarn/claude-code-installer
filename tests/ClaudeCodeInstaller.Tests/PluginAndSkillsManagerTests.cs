@@ -72,25 +72,34 @@ public sealed class PluginAndSkillsManagerTests
         Assert.Equal(2, summary.MarketplacesAddedOrChecked);
         Assert.True(summary.MarketplacesUpdated);
 
-        // Installed in user scope: utarn-skills@utarn (missing), playwright (was local-only), brightdata-plugin (missing)
+        // Installed in user scope: utarn-skills@utarn, playwright (was local-only), brightdata-plugin,
+        // and the configured-disabled ruby-lsp plugin (installed then disabled)
         Assert.Equal(
             [
                 "utarn-skills@utarn",
                 "playwright@claude-plugins-official",
-                "brightdata-plugin@claude-plugins-official"
+                "brightdata-plugin@claude-plugins-official",
+                "ruby-lsp@claude-plugins-official"
             ],
             summary.InstalledPlugins);
 
-        // Updated in user scope: done@done, superpowers@claude-plugins-official
+        // Updated in user scope: done@done, superpowers, gopls-lsp, jdtls-lsp
         Assert.Equal(
             [
                 "done@done",
-                "superpowers@claude-plugins-official"
+                "superpowers@claude-plugins-official",
+                "gopls-lsp@claude-plugins-official",
+                "jdtls-lsp@claude-plugins-official"
             ],
             summary.UpdatedPlugins);
 
-        // Disabled in user scope: only gopls-lsp (jdtls-lsp was already disabled; ruby-lsp was not installed)
-        Assert.Equal(["gopls-lsp@claude-plugins-official"], summary.DisabledPlugins);
+        // Disabled in user scope: gopls-lsp (was enabled) and ruby-lsp (newly installed, installed enabled by default)
+        Assert.Equal(
+            [
+                "gopls-lsp@claude-plugins-official",
+                "ruby-lsp@claude-plugins-official"
+            ],
+            summary.DisabledPlugins);
 
         IReadOnlyList<RecordedProcessCall> calls = runner.Calls;
 
@@ -138,9 +147,12 @@ public sealed class PluginAndSkillsManagerTests
         Assert.Contains(calls, c => c.Arguments.SequenceEqual(["plugin", "install", "brightdata-plugin@claude-plugins-official", "--scope", "user", "-y"]));
 
         // Configured disabled plugins
+        Assert.Contains(calls, c => c.Arguments.SequenceEqual(["plugin", "install", "ruby-lsp@claude-plugins-official", "--scope", "user", "-y"]));
+        Assert.Contains(calls, c => c.Arguments.SequenceEqual(["plugin", "update", "gopls-lsp@claude-plugins-official", "--scope", "user", "-y"]));
+        Assert.Contains(calls, c => c.Arguments.SequenceEqual(["plugin", "update", "jdtls-lsp@claude-plugins-official", "--scope", "user", "-y"]));
         Assert.Contains(calls, c => c.Arguments.SequenceEqual(["plugin", "disable", "gopls-lsp@claude-plugins-official", "--scope", "user"]));
+        Assert.Contains(calls, c => c.Arguments.SequenceEqual(["plugin", "disable", "ruby-lsp@claude-plugins-official", "--scope", "user"]));
         Assert.DoesNotContain(calls, c => c.Arguments.SequenceEqual(["plugin", "disable", "jdtls-lsp@claude-plugins-official", "--scope", "user"]));
-        Assert.DoesNotContain(calls, c => c.Arguments.SequenceEqual(["plugin", "disable", "ruby-lsp@claude-plugins-official", "--scope", "user"]));
     }
 
     [Fact]
