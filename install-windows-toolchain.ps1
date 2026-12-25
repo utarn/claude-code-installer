@@ -724,7 +724,6 @@ function Invoke-Block2 {
         @{ Package = '@brightdata/cli'; Command = 'bdata.cmd' }
     )
     Ensure-NpmPackages -GroupName 'npm LSP servers' -Packages @(
-        @{ Package = 'intelephense'; Command = 'intelephense.cmd' },
         @{ Package = 'pyright'; Command = 'pyright-langserver.cmd' },
         @{ Package = 'typescript-language-server'; Command = 'typescript-language-server.cmd' },
         @{ Package = '@shopify/cli'; Command = 'shopify.cmd' }
@@ -804,6 +803,7 @@ function Invoke-Block2 {
     Ensure-WingetPackage -Name 'GitHub CLI (gh)' -Id 'GitHub.cli' -Command 'gh.exe'
     Ensure-WingetPackage -Name 'GitLab CLI (glab)' -Id 'GLab.GLab' -Command 'glab.exe' -Paths @('%LOCALAPPDATA%\Programs\glab\glab.exe')
     Ensure-WingetPackage -Name 'SQLite CLI' -Id 'SQLite.SQLite' -Command 'sqlite3.exe'
+    Ensure-WingetPackage -Name 'DB Browser for SQLite' -Id 'DBBrowserForSQLite.DBBrowserForSQLite' -Paths @('C:\Program Files\DB Browser for SQLite\DB Browser for SQLite.exe','C:\Program Files (x86)\DB Browser for SQLite\DB Browser for SQLite.exe')
     Ensure-WingetPackage -Name 'Poppler' -Id 'oschwartz10612.Poppler' -Command 'pdftotext.exe'
     Ensure-WingetPackage -Name 'QPDF' -Id 'QPDF.QPDF' -Command 'qpdf.exe'
     Ensure-WingetPackage -Name 'mutool' -Id 'ArtifexSoftware.mutool' -Command 'mutool.exe'
@@ -859,115 +859,15 @@ function Invoke-Block2 {
     }
 
     Ensure-WingetPackage -Name 'Lua Language Server' -Id 'LuaLS.lua-language-server' -Command 'lua-language-server.exe'
-    Ensure-WingetPackage -Name 'PHP' -Id 'PHP.PHP.8.6' -Command 'php.exe'
-    Ensure-WingetPackage -Name 'Ruby' -Id 'RubyInstallerTeam.RubyWithDevKit.4.0' -Command 'ruby.exe'
-
-    if ($null -eq (Resolve-CommandOrPath -Command 'jdtls.cmd' -Paths @((Join-Path $Root 'bin\jdtls.cmd')))) {
-        if ($DryRun) {
-            Write-Dry "Would install latest Temurin JDK to $Root\tools\java and latest JDT.LS to $Root\tools\jdtls"
-            Add-Result 'jdtls' 'dry-run' 'Adoptium API + Eclipse downloads'
-        } else {
-            try {
-                $adoptium = Get-HttpString -Uri 'https://api.adoptium.net/v3/assets/latest/25/hotspot?architecture=x64&image_type=jdk&os=windows&vendor=eclipse' | ConvertFrom-Json
-                $jdkUrl = $null
-                foreach ($asset in $adoptium) {
-                    if ($asset.binary.package.link) { $jdkUrl = $asset.binary.package.link; break }
-                }
-                if ($jdkUrl) {
-                    $jdkZip = Join-Path $env:TEMP 'temurin-jdk.zip'
-                    Invoke-DownloadFile -Uri $jdkUrl -OutFile $jdkZip
-                    Ensure-Directory (Join-Path $Root 'tools\java')
-                    Expand-Archive -Force -LiteralPath $jdkZip -DestinationPath (Join-Path $Root 'tools\java-tmp')
-                    $jdkDir = Get-ChildItem -Directory (Join-Path $Root 'tools\java-tmp') | Select-Object -First 1
-                    if ($jdkDir) { Move-Item -Force $jdkDir.FullName (Join-Path $Root 'tools\java') }
-                    Remove-Item -Recurse -Force (Join-Path $Root 'tools\java-tmp') -ErrorAction SilentlyContinue
-                    Ensure-WingetPackage -Name 'JDT.LS host runtime placeholder' -Id 'none' -CheckPath (Join-Path $Root 'tools\java\bin\java.exe')
-                }
-            } catch { Write-Warn ("JDK install skipped: " + $_.Exception.Message) }
-            try {
-                $jdtPage = Get-HttpString -Uri 'https://download.eclipse.org/jdtls/milestones/'
-                $m = [regex]::Matches($jdtPage, 'href="(\d+\.\d+\.\d+)/"') | Select-Object -Last 1
-                if ($m) {
-                    $jdtVer = $m.Groups[1].Value
-                    $dirPage = Get-HttpString -Uri ("https://download.eclipse.org/jdtls/milestones/$jdtVer/")
-                    $arc = [regex]::Match($dirPage, 'href="(jdt-language-server-[^"]+\.tar\.gz)"')
-                    if ($arc.Success) {
-                        $tarPath = Join-Path $env:TEMP $arc.Groups[1].Value
-                        Invoke-DownloadFile -Uri ("https://download.eclipse.org/jdtls/milestones/$jdtVer/" + $arc.Groups[1].Value) -OutFile $tarPath
-                        Ensure-Directory (Join-Path $Root 'tools\jdtls')
-                        tar.exe -xzf $tarPath -C (Join-Path $Root 'tools\jdtls')
-                        Add-Result 'jdtls' 'installed' $jdtVer
-                    }
-                }
-            } catch { Write-Warn ("JDT.LS install skipped: " + $_.Exception.Message) }
-        }
-    } else {
-        Write-Skip 'jdtls already present'
-        Add-Result 'jdtls' 'skip' 'present'
-    }
-
-    if ($null -eq (Resolve-CommandOrPath -Command 'kotlin-lsp.cmd' -Paths @((Join-Path $Root 'bin\kotlin-lsp.cmd')))) {
-        if ($DryRun) {
-            Write-Dry "Would install latest Kotlin LSP from JetBrains to $Root\tools\kotlin-lsp"
-            Add-Result 'kotlin-lsp' 'dry-run' 'JetBrains language-server'
-        } else {
-            Write-Warn 'Kotlin LSP is best-effort; download its JetBrains release manually if the URL below changes.'
-            try {
-                $kUrl = 'https://download.jetbrains.com/language-server/kotlin-server/kotlin-server-271.3588.0.tar.gz'
-                $kTar = Join-Path $env:TEMP 'kotlin-server.tar.gz'
-                Invoke-DownloadFile -Uri $kUrl -OutFile $kTar
-                Ensure-Directory (Join-Path $Root 'tools\kotlin-lsp')
-                tar.exe -xzf $kTar -C (Join-Path $Root 'tools\kotlin-lsp')
-                Add-Result 'kotlin-lsp' 'installed' '271.3588.0'
-            } catch { Write-Warn ("Kotlin LSP install skipped: " + $_.Exception.Message); Add-Result 'kotlin-lsp' 'skipped' 'download failed' }
-        }
-    } else {
-        Write-Skip 'kotlin-lsp already present'
-        Add-Result 'kotlin-lsp' 'skip' 'present'
-    }
-
-    $ruby = Resolve-CommandOrPath -Command 'ruby.exe'
-    $gem = Resolve-CommandOrPath -Command 'gem.cmd'
-    if ($ruby -and $gem) {
-        $rubyLsp = Resolve-CommandOrPath -Command 'ruby-lsp.cmd'
-        if ($null -eq $rubyLsp) {
-            if ($DryRun) {
-                Write-Dry 'Would install ruby-lsp and bundler gems'
-                Add-Result 'ruby-lsp' 'dry-run' 'gem install'
-            } else {
-                & $gem install ruby-lsp --no-document
-                & $gem install bundler --no-document
-                Add-Result 'ruby-lsp' 'installed' 'gem'
-            }
-        } else {
-            Write-Skip ("ruby-lsp already present ($rubyLsp)")
-            Add-Result 'ruby-lsp' 'skip' $rubyLsp
-        }
-    }
-
-    if ($null -eq (Resolve-CommandOrPath -Command 'sourcekit-lsp.exe')) {
-        if ($DryRun) {
-            Write-Dry 'Would install Swift toolchain (best effort) for sourcekit-lsp'
-            Add-Result 'sourcekit-lsp' 'dry-run' 'Swift.Toolchain'
-        } else {
-            Ensure-WingetPackage -Name 'Swift toolchain (sourcekit-lsp, best effort)' -Id 'Swift.Toolchain' -Command 'sourcekit-lsp.exe'
-        }
-    } else {
-        Write-Skip 'sourcekit-lsp already present'
-        Add-Result 'sourcekit-lsp' 'skip' 'present'
-    }
 
     # Block 2 environment + PATH
     foreach ($entry in @(
-        (Join-Path $Root 'tools\java\bin'),
-        (Join-Path $Root 'tools\jdtls\bin'),
         (Join-Path $Root 'tools\lua-language-server\bin'),
         (Join-Path $Root 'tools\poppler\bin'),
         (Join-Path $Root 'bin')
     )) { Add-HCPathEntry -PathValue $entry -Scope 'Machine' }
 
     $block2Env = @{
-        JAVA_HOME = (Join-Path $Root 'tools\java')
         CHROME_PATH = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
         PUPPETEER_EXECUTABLE_PATH = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
     }
@@ -979,22 +879,17 @@ function Invoke-Block2 {
         }
     }
 
-    # lsp-servers.json (12 servers)
+    # lsp-servers.json (7 servers)
     $lspPath = Join-Path $Root 'share\lsp-servers.json'
     $lspJson = @{
         schema_version = 1
-        server_count = 12
+        server_count = 7
         servers = @(
             @{ plugin = 'clangd-lsp@claude-plugins-official'; command = 'clangd'; args = @(); runtime = 'LLVM' },
             @{ plugin = 'gopls-lsp@claude-plugins-official'; command = 'gopls'; args = @(); runtime = 'Go' },
-            @{ plugin = 'jdtls-lsp@claude-plugins-official'; command = 'jdtls'; args = @(); runtime = 'JDK 25' },
-            @{ plugin = 'kotlin-lsp@claude-plugins-official'; command = 'kotlin-lsp'; args = @(); runtime = 'JetBrains Kotlin Server' },
             @{ plugin = 'lua-lsp@claude-plugins-official'; command = 'lua-language-server'; args = @(); runtime = 'LuaLS' },
-            @{ plugin = 'php-lsp@claude-plugins-official'; command = 'intelephense'; args = @('--stdio'); runtime = 'PHP + npm' },
             @{ plugin = 'pyright-lsp@claude-plugins-official'; command = 'pyright-langserver'; args = @('--stdio'); runtime = 'npm' },
-            @{ plugin = 'ruby-lsp@claude-plugins-official'; command = 'ruby-lsp'; args = @(); runtime = 'Ruby' },
             @{ plugin = 'rust-analyzer-lsp@claude-plugins-official'; command = 'rust-analyzer'; args = @(); runtime = 'Rust' },
-            @{ plugin = 'swift-lsp@claude-plugins-official'; command = 'sourcekit-lsp'; args = @(); runtime = 'Swift (best effort)' },
             @{ plugin = 'typescript-lsp@claude-plugins-official'; command = 'typescript-language-server'; args = @('--stdio'); runtime = 'npm + nested TypeScript' },
             @{ plugin = 'shopify@claude-plugins-official'; command = 'shopify'; args = @(); runtime = 'Shopify CLI' }
         )
@@ -1003,7 +898,7 @@ function Invoke-Block2 {
         Write-Skip ("LSP catalog already present: " + $lspPath)
         Add-Result 'lsp-servers.json' 'skip' $lspPath
     } elseif ($DryRun) {
-        Write-Dry ("Would write LSP catalog with 12 servers to " + $lspPath)
+        Write-Dry ("Would write LSP catalog with 7 servers to " + $lspPath)
         Add-Result 'lsp-servers.json' 'dry-run' $lspPath
     } else {
         Ensure-Directory (Split-Path -Parent $lspPath)
@@ -1020,8 +915,8 @@ function Ensure-ClaudePluginCatalog {
     $claude = Resolve-CommandOrPath -Command 'claude.exe' -Paths @('%USERPROFILE%\.local\bin\claude.exe', (Join-Path $Root 'bin\claude.exe'))
     if ($null -eq $claude) {
         if ($DryRun) {
-            Write-Dry 'Would register 3 marketplaces and install the 28-plugin catalog (12 enabled / 16 disabled)'
-            Add-Result 'Claude plugin catalog' 'dry-run' '28 plugins'
+            Write-Dry 'Would register 3 marketplaces and install the 23-plugin catalog (11 enabled / 12 disabled)'
+            Add-Result 'Claude plugin catalog' 'dry-run' '23 plugins'
         } else {
             Write-Warn 'claude CLI not available; cannot install plugin catalog'
             Add-Result 'Claude plugin catalog' 'failed' 'claude missing'
@@ -1031,9 +926,8 @@ function Ensure-ClaudePluginCatalog {
 
     $catalog = @(
         'clangd-lsp@claude-plugins-official','gopls-lsp@claude-plugins-official',
-        'jdtls-lsp@claude-plugins-official','kotlin-lsp@claude-plugins-official','liquid-lsp@claude-plugins-official',
-        'lua-lsp@claude-plugins-official','php-lsp@claude-plugins-official','pyright-lsp@claude-plugins-official',
-        'ruby-lsp@claude-plugins-official','rust-analyzer-lsp@claude-plugins-official','swift-lsp@claude-plugins-official',
+        'liquid-lsp@claude-plugins-official','lua-lsp@claude-plugins-official',
+        'pyright-lsp@claude-plugins-official','rust-analyzer-lsp@claude-plugins-official',
         'typescript-lsp@claude-plugins-official','claude-md-management@claude-plugins-official','code-review@claude-plugins-official',
         'code-simplifier@claude-plugins-official','feature-dev@claude-plugins-official','frontend-design@claude-plugins-official',
         'github@claude-plugins-official','playwright@claude-plugins-official','security-guidance@claude-plugins-official',
@@ -1042,9 +936,9 @@ function Ensure-ClaudePluginCatalog {
         'firebase@firebase','utarn-skills@utarn'
     )
     $disabled = @(
-        'gopls-lsp@claude-plugins-official','jdtls-lsp@claude-plugins-official','kotlin-lsp@claude-plugins-official',
-        'liquid-lsp@claude-plugins-official','lua-lsp@claude-plugins-official','ruby-lsp@claude-plugins-official',
-        'swift-lsp@claude-plugins-official','claude-md-management@claude-plugins-official','code-simplifier@claude-plugins-official',
+        'gopls-lsp@claude-plugins-official',
+        'liquid-lsp@claude-plugins-official','lua-lsp@claude-plugins-official',
+        'claude-md-management@claude-plugins-official','code-simplifier@claude-plugins-official',
         'feature-dev@claude-plugins-official','security-guidance@claude-plugins-official','skill-creator@claude-plugins-official',
         'context7@claude-plugins-official','brightdata-plugin@claude-plugins-official','stripe@claude-plugins-official',
         'figma@claude-plugins-official'
@@ -1066,14 +960,14 @@ function Ensure-ClaudePluginCatalog {
         }
     } catch { }
     if ($alreadyComplete) {
-        Write-Skip 'Claude plugin catalog already present (28 entries)'
-        Add-Result 'Claude plugin catalog' 'skip' '28 plugins'
+        Write-Skip 'Claude plugin catalog already present (23 entries)'
+        Add-Result 'Claude plugin catalog' 'skip' '23 plugins'
         return
     }
 
     if ($DryRun) {
-        Write-Dry 'Would download 3 pinned marketplace archives, register them, install 28 plugins, then disable 16'
-        Add-Result 'Claude plugin catalog' 'dry-run' '28 plugins (12 enabled / 16 disabled)'
+        Write-Dry 'Would download 3 pinned marketplace archives, register them, install 23 plugins, then disable 12'
+        Add-Result 'Claude plugin catalog' 'dry-run' '23 plugins (11 enabled / 12 disabled)'
         return
     }
 
@@ -1142,8 +1036,8 @@ function Ensure-ClaudePluginCatalog {
             if ($null -eq $oldCache) { Remove-Item Env:CLAUDE_CODE_PLUGIN_CACHE_DIR -ErrorAction SilentlyContinue } else { $env:CLAUDE_CODE_PLUGIN_CACHE_DIR = $oldCache }
             if ($null -eq $oldHttps) { Remove-Item Env:CLAUDE_CODE_PLUGIN_PREFER_HTTPS -ErrorAction SilentlyContinue } else { $env:CLAUDE_CODE_PLUGIN_PREFER_HTTPS = $oldHttps }
         }
-        Write-Done 'Claude plugin catalog installed and trimmed to 12 enabled / 16 disabled'
-        Add-Result 'Claude plugin catalog' 'installed' '28 plugins'
+        Write-Done 'Claude plugin catalog installed and trimmed to 11 enabled / 12 disabled'
+        Add-Result 'Claude plugin catalog' 'installed' '23 plugins'
     } catch {
         Write-Warn ("Plugin catalog install failed: " + $_.Exception.Message)
         Add-Result 'Claude plugin catalog' 'failed' $_.Exception.Message
@@ -1316,19 +1210,14 @@ function Invoke-Block3 {
                     'frontend-design@claude-plugins-official' = $true
                     'github@claude-plugins-official' = $true
                     'gopls-lsp@claude-plugins-official' = $false
-                    'jdtls-lsp@claude-plugins-official' = $false
-                    'kotlin-lsp@claude-plugins-official' = $false
                     'liquid-lsp@claude-plugins-official' = $false
                     'lua-lsp@claude-plugins-official' = $false
-                    'php-lsp@claude-plugins-official' = $true
                     'playwright@claude-plugins-official' = $true
                     'pyright-lsp@claude-plugins-official' = $true
-                    'ruby-lsp@claude-plugins-official' = $false
                     'rust-analyzer-lsp@claude-plugins-official' = $true
                     'security-guidance@claude-plugins-official' = $false
                     'skill-creator@claude-plugins-official' = $false
                     'superpowers@claude-plugins-official' = $true
-                    'swift-lsp@claude-plugins-official' = $false
                     'typescript-lsp@claude-plugins-official' = $true
                     'utarn-skills@utarn' = $true
                     'firebase@firebase' = $true

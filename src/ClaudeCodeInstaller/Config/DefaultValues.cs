@@ -44,10 +44,10 @@ public static class DefaultValues
         "utarn=utarn/engineer-skills;done=handgemacht-ai/done";
 
     public const string EnabledPlugins =
-        "utarn-skills@utarn,done@done,pyright-lsp@claude-plugins-official,clangd-lsp@claude-plugins-official,rust-analyzer-lsp@claude-plugins-official,frontend-design@claude-plugins-official,superpowers@claude-plugins-official,playwright@claude-plugins-official,typescript-lsp@claude-plugins-official,php-lsp@claude-plugins-official,code-review@claude-plugins-official,github@claude-plugins-official,csharp-lsp@claude-plugins-official,brightdata-plugin@claude-plugins-official";
+        "utarn-skills@utarn,done@done,pyright-lsp@claude-plugins-official,clangd-lsp@claude-plugins-official,rust-analyzer-lsp@claude-plugins-official,frontend-design@claude-plugins-official,superpowers@claude-plugins-official,playwright@claude-plugins-official,typescript-lsp@claude-plugins-official,code-review@claude-plugins-official,github@claude-plugins-official,csharp-lsp@claude-plugins-official,brightdata-plugin@claude-plugins-official";
 
     public const string DisabledPlugins =
-        "gopls-lsp@claude-plugins-official,jdtls-lsp@claude-plugins-official,kotlin-lsp@claude-plugins-official,swift-lsp@claude-plugins-official,lua-lsp@claude-plugins-official,ruby-lsp@claude-plugins-official,liquid-lsp@claude-plugins-official,skill-creator@claude-plugins-official,claude-md-management@claude-plugins-official,code-simplifier@claude-plugins-official,feature-dev@claude-plugins-official,security-guidance@claude-plugins-official";
+        "gopls-lsp@claude-plugins-official,lua-lsp@claude-plugins-official,liquid-lsp@claude-plugins-official,skill-creator@claude-plugins-official,claude-md-management@claude-plugins-official,code-simplifier@claude-plugins-official,feature-dev@claude-plugins-official,security-guidance@claude-plugins-official";
 
     // 5. Installation & Configuration Step Toggles
     public const bool InstallGit = true;

@@ -2,7 +2,6 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using ClaudeCodeInstaller.Config;
 using ClaudeCodeInstaller.Utilities;
 
@@ -59,6 +58,7 @@ public sealed class ToolchainInstaller
         ("shellcheck", "koalaman.shellcheck", "shellcheck", null),
         ("7-Zip", "7zip.7zip", "7z", [@"C:\Program Files\7-Zip\7z.exe"]),
         ("SQLite CLI", "SQLite.SQLite", "sqlite3", null),
+        ("DB Browser for SQLite", "DBBrowserForSQLite.DBBrowserForSQLite", "", [@"C:\Program Files\DB Browser for SQLite\DB Browser for SQLite.exe", @"C:\Program Files (x86)\DB Browser for SQLite\DB Browser for SQLite.exe"]),
         ("Poppler", "oschwartz10612.Poppler", "pdftotext", null),
         ("QPDF", "QPDF.QPDF", "qpdf", null),
         ("mutool", "ArtifexSoftware.mutool", "mutool", null),
@@ -306,13 +306,6 @@ public sealed class ToolchainInstaller
                 string? pacman = _runner.FindExecutable("pacman", [@"C:\msys64\usr\bin\pacman.exe"]);
                 if (pacman is null) return false;
                 ProcessResult result = await _runner.RunAsync(pacman, ["-R", "--noconfirm", record.Target], timeout: PackageManagerTimeout, cancellationToken: ct).ConfigureAwait(false);
-                return result.IsSuccess;
-            }
-            case "gem":
-            {
-                string? gem = _runner.FindExecutable("gem", [@"C:\Ruby40-x64\bin\gem.cmd"]);
-                if (gem is null) return false;
-                ProcessResult result = await _runner.RunAsync(gem, ["uninstall", "-y", record.Target], timeout: PackageManagerTimeout, cancellationToken: ct).ConfigureAwait(false);
                 return result.IsSuccess;
             }
             case "directory":
@@ -746,7 +739,7 @@ public sealed class ToolchainInstaller
         ], false, config, ct).ConfigureAwait(false));
 
         section.Record(await EnsureNpmGroupAsync("npm LSP servers", [
-            new("intelephense", "intelephense"), new("pyright", "pyright-langserver"),
+            new("pyright", "pyright-langserver"),
             new("typescript-language-server", "typescript-language-server"), new("@shopify/cli", "shopify")
         ], false, config, ct).ConfigureAwait(false));
 
@@ -961,6 +954,7 @@ public sealed class ToolchainInstaller
             ("shellcheck", "koalaman.shellcheck", "shellcheck", null),
             ("7-Zip", "7zip.7zip", "7z", [@"C:\Program Files\7-Zip\7z.exe"]),
             ("SQLite CLI", "SQLite.SQLite", "sqlite3", null),
+            ("DB Browser for SQLite", "DBBrowserForSQLite.DBBrowserForSQLite", "", [@"C:\Program Files\DB Browser for SQLite\DB Browser for SQLite.exe", @"C:\Program Files (x86)\DB Browser for SQLite\DB Browser for SQLite.exe"]),
             ("Poppler", "oschwartz10612.Poppler", "pdftotext", null),
             ("QPDF", "QPDF.QPDF", "qpdf", null),
             ("mutool", "ArtifexSoftware.mutool", "mutool", null),
@@ -1019,23 +1013,14 @@ public sealed class ToolchainInstaller
         section.Record(await EnsureWingetToolAsync("LLVM clangd", "LLVM.LLVM", "clangd", [@"C:\Program Files\LLVM\bin\clangd.exe"], null, config, ct).ConfigureAwait(false));
         section.Record(await EnsureGoplsAsync(config, ct).ConfigureAwait(false));
         section.Record(await EnsureWingetToolAsync("Lua Language Server", "LuaLS.lua-language-server", "lua-language-server", null, null, config, ct).ConfigureAwait(false));
-        section.Record(await EnsureWingetToolAsync("PHP", "PHP.PHP.8.6", "php", null, null, config, ct).ConfigureAwait(false));
-        section.Record(await EnsureWingetToolAsync("Ruby", "RubyInstallerTeam.RubyWithDevKit.4.0", "ruby", null, null, config, ct).ConfigureAwait(false));
-        section.Record(await EnsureRubyLspAsync(config, ct).ConfigureAwait(false));
-        section.Record(await EnsureJdtlsAsync(config, ct).ConfigureAwait(false));
-        section.Record(await EnsureKotlinLspAsync(config, ct).ConfigureAwait(false));
-        section.Record(await EnsureWingetToolAsync("Swift toolchain (sourcekit-lsp, best effort)", "Swift.Toolchain", "sourcekit-lsp", null, null, config, ct).ConfigureAwait(false));
 
         ApplyPathEntries(config.DryRun,
-            Path.Combine(_rootPath, "tools", "java", "bin"),
-            Path.Combine(_rootPath, "tools", "jdtls", "bin"),
             Path.Combine(_rootPath, "tools", "lua-language-server", "bin"),
             Path.Combine(_rootPath, "tools", "poppler", "bin"),
             Path.Combine(_rootPath, "bin"));
 
         ApplyUserEnvironmentVariables(config.DryRun, new Dictionary<string, string>
         {
-            ["JAVA_HOME"] = Path.Combine(_rootPath, "tools", "java"),
             ["CHROME_PATH"] = @"C:\Program Files\Google\Chrome\Application\chrome.exe",
             ["PUPPETEER_EXECUTABLE_PATH"] = @"C:\Program Files\Google\Chrome\Application\chrome.exe"
         });
@@ -1076,131 +1061,6 @@ public sealed class ToolchainInstaller
         return Outcome.Installed;
     }
 
-    private async Task<Outcome> EnsureRubyLspAsync(InstallerConfig config, CancellationToken ct)
-    {
-        string? ruby = _runner.FindExecutable("ruby");
-        string? gem = _runner.FindExecutable("gem", [@"C:\Ruby40-x64\bin\gem.cmd"]);
-        if (ruby is null || gem is null)
-        {
-            return config.DryRun ? Outcome.DryRun : Outcome.Skipped;
-        }
-        string? rubyLsp = _runner.FindExecutable("ruby-lsp");
-        if (rubyLsp is not null)
-        {
-            ConsoleUi.WriteSuccess($"ruby-lsp already present ({rubyLsp}).");
-            return Outcome.Existing;
-        }
-        if (config.DryRun)
-        {
-            ConsoleUi.WriteInfo("[DryRun] Would install ruby-lsp and bundler gems.");
-            return Outcome.DryRun;
-        }
-        ProcessResult r1 = await _runner.RunAsync(gem, ["install", "ruby-lsp", "--no-document"], timeout: PackageManagerTimeout, cancellationToken: ct).ConfigureAwait(false);
-        ProcessResult r2 = await _runner.RunAsync(gem, ["install", "bundler", "--no-document"], timeout: PackageManagerTimeout, cancellationToken: ct).ConfigureAwait(false);
-        if (!r1.IsSuccess || !r2.IsSuccess) return Outcome.Failed;
-        ConsoleUi.WriteSuccess("Installed ruby-lsp and bundler.");
-        RecordInstalled("gem", "ruby-lsp", "ruby-lsp");
-        RecordInstalled("gem", "bundler", "bundler");
-        return Outcome.Installed;
-    }
-
-    private async Task<Outcome> EnsureJdtlsAsync(InstallerConfig config, CancellationToken ct)
-    {
-        string? existing = _runner.FindExecutable("jdtls", [Path.Combine(_rootPath, "bin", "jdtls.cmd")]);
-        if (existing is not null)
-        {
-            ConsoleUi.WriteSuccess($"jdtls already present ({existing}).");
-            return Outcome.Existing;
-        }
-        if (config.DryRun)
-        {
-            ConsoleUi.WriteInfo($"[DryRun] Would install Temurin JDK 25 and latest JDT.LS under '{Path.Combine(_rootPath, "tools")}'.");
-            return Outcome.DryRun;
-        }
-        try
-        {
-            string jdkJson = await GetStringAsync("https://api.adoptium.net/v3/assets/latest/25/hotspot?architecture=x64&image_type=jdk&os=windows&vendor=eclipse", ct).ConfigureAwait(false);
-            string? jdkUrl = null;
-            using (JsonDocument doc = JsonDocument.Parse(jdkJson))
-            {
-                foreach (JsonElement asset in doc.RootElement.EnumerateArray())
-                {
-                    if (asset.TryGetProperty("binary", out JsonElement binary) &&
-                        binary.TryGetProperty("package", out JsonElement package) &&
-                        package.TryGetProperty("link", out JsonElement link))
-                    {
-                        jdkUrl = link.GetString();
-                        if (!string.IsNullOrWhiteSpace(jdkUrl)) break;
-                    }
-                }
-            }
-            if (jdkUrl is null) return Outcome.Failed;
-            string jdkZip = await DownloadAsync(jdkUrl, "temurin-jdk25.zip", ct).ConfigureAwait(false);
-            string javaTarget = Path.Combine(_rootPath, "tools", "java");
-            if (Directory.Exists(javaTarget)) Directory.Delete(javaTarget, recursive: true);
-            ZipFile.ExtractToDirectory(jdkZip, Path.Combine(_rootPath, "tools"), overwriteFiles: true);
-            string? extracted = Directory.EnumerateDirectories(Path.Combine(_rootPath, "tools"), "jdk-25*").FirstOrDefault();
-            if (extracted is not null) Directory.Move(extracted, javaTarget);
-
-            string milestones = await GetStringAsync("https://download.eclipse.org/jdtls/milestones/", ct).ConfigureAwait(false);
-            MatchCollection matches = Regex.Matches(milestones, "href=\"(\\d+\\.\\d+\\.\\d+)/\"");
-            if (matches.Count == 0) return Outcome.Failed;
-            string jdtVersion = matches[^1].Groups[1].Value;
-            string dirListing = await GetStringAsync($"https://download.eclipse.org/jdtls/milestones/{jdtVersion}/", ct).ConfigureAwait(false);
-            Match tarMatch = Regex.Match(dirListing, "href=\"(jdt-language-server-[^\"]+\\.tar\\.gz)\"");
-            if (!tarMatch.Success) return Outcome.Failed;
-            string tarName = tarMatch.Groups[1].Value;
-            string tarPath = await DownloadAsync($"https://download.eclipse.org/jdtls/milestones/{jdtVersion}/{tarName}", tarName, ct).ConfigureAwait(false);
-            string jdtTarget = Path.Combine(_rootPath, "tools", "jdtls");
-            Directory.CreateDirectory(jdtTarget);
-            ProcessResult tarResult = await _runner.RunAsync("tar.exe", ["-xzf", tarPath, "-C", jdtTarget], timeout: InstallTimeout, cancellationToken: ct).ConfigureAwait(false);
-            if (!tarResult.IsSuccess) return Outcome.Failed;
-            ConsoleUi.WriteSuccess($"Installed JDK 25 and JDT.LS {jdtVersion}.");
-            RecordInstalled("directory", Path.Combine(_rootPath, "tools", "java"), "Temurin JDK 25");
-            RecordInstalled("directory", Path.Combine(_rootPath, "tools", "jdtls"), "JDT.LS");
-            return Outcome.Installed;
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-        catch (Exception ex)
-        {
-            ConsoleUi.WriteWarning($"jdtls install skipped ({ex.Message}).");
-            return Outcome.Failed;
-        }
-    }
-
-    private async Task<Outcome> EnsureKotlinLspAsync(InstallerConfig config, CancellationToken ct)
-    {
-        string? existing = _runner.FindExecutable("kotlin-lsp", [Path.Combine(_rootPath, "bin", "kotlin-lsp.cmd")]);
-        if (existing is not null)
-        {
-            ConsoleUi.WriteSuccess($"kotlin-lsp already present ({existing}).");
-            return Outcome.Existing;
-        }
-        if (config.DryRun)
-        {
-            ConsoleUi.WriteInfo($"[DryRun] Would install Kotlin LSP (best effort) into '{Path.Combine(_rootPath, "tools", "kotlin-lsp")}'.");
-            return Outcome.DryRun;
-        }
-        try
-        {
-            string url = "https://download.jetbrains.com/language-server/kotlin-server/kotlin-server-271.3588.0.tar.gz";
-            string archive = await DownloadAsync(url, "kotlin-server.tar.gz", ct).ConfigureAwait(false);
-            string target = Path.Combine(_rootPath, "tools", "kotlin-lsp");
-            Directory.CreateDirectory(target);
-            ProcessResult result = await _runner.RunAsync("tar.exe", ["-xzf", archive, "-C", target], timeout: InstallTimeout, cancellationToken: ct).ConfigureAwait(false);
-            if (!result.IsSuccess) return Outcome.Failed;
-            ConsoleUi.WriteSuccess("Installed Kotlin LSP 271.3588.0 (best effort).");
-            RecordInstalled("directory", Path.Combine(_rootPath, "tools", "kotlin-lsp"), "Kotlin LSP");
-            return Outcome.Installed;
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-        catch (Exception ex)
-        {
-            ConsoleUi.WriteWarning($"Kotlin LSP install skipped ({ex.Message}).");
-            return Outcome.Failed;
-        }
-    }
-
     private void WriteLspCatalog(bool dryRun)
     {
         string lspPath = Path.Combine(_rootPath, "share", "lsp-servers.json");
@@ -1211,7 +1071,7 @@ public sealed class ToolchainInstaller
         }
         if (dryRun)
         {
-            ConsoleUi.WriteInfo($"[DryRun] Would write LSP catalog with 12 servers to '{lspPath}'.");
+            ConsoleUi.WriteInfo($"[DryRun] Would write LSP catalog with 7 servers to '{lspPath}'.");
             return;
         }
         if (!_allowSystemWrites) return;
@@ -1219,19 +1079,14 @@ public sealed class ToolchainInstaller
         var payload = new
         {
             schema_version = 1,
-            server_count = 12,
+            server_count = 7,
             servers = new object[]
             {
                 new { plugin = "clangd-lsp@claude-plugins-official", command = "clangd", args = Array.Empty<string>(), runtime = "LLVM" },
                 new { plugin = "gopls-lsp@claude-plugins-official", command = "gopls", args = Array.Empty<string>(), runtime = "Go" },
-                new { plugin = "jdtls-lsp@claude-plugins-official", command = "jdtls", args = Array.Empty<string>(), runtime = "JDK 25" },
-                new { plugin = "kotlin-lsp@claude-plugins-official", command = "kotlin-lsp", args = Array.Empty<string>(), runtime = "Kotlin" },
                 new { plugin = "lua-lsp@claude-plugins-official", command = "lua-language-server", args = Array.Empty<string>(), runtime = "LuaLS" },
-                new { plugin = "php-lsp@claude-plugins-official", command = "intelephense", args = new[] { "--stdio" }, runtime = "PHP + npm" },
                 new { plugin = "pyright-lsp@claude-plugins-official", command = "pyright-langserver", args = new[] { "--stdio" }, runtime = "npm" },
-                new { plugin = "ruby-lsp@claude-plugins-official", command = "ruby-lsp", args = Array.Empty<string>(), runtime = "Ruby" },
                 new { plugin = "rust-analyzer-lsp@claude-plugins-official", command = "rust-analyzer", args = Array.Empty<string>(), runtime = "Rust" },
-                new { plugin = "swift-lsp@claude-plugins-official", command = "sourcekit-lsp", args = Array.Empty<string>(), runtime = "Swift (best effort)" },
                 new { plugin = "typescript-lsp@claude-plugins-official", command = "typescript-language-server", args = new[] { "--stdio" }, runtime = "npm + nested TypeScript" },
                 new { plugin = "shopify@claude-plugins-official", command = "shopify", args = Array.Empty<string>(), runtime = "Shopify CLI" }
             }

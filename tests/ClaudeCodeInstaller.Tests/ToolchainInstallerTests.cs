@@ -50,14 +50,8 @@ public sealed class ToolchainInstallerTests
             .RegisterExecutable("ninja", @"C:\Program Files\Ninja\ninja.exe")
             .RegisterExecutable("clangd", @"C:\Program Files\LLVM\bin\clangd.exe")
             .RegisterExecutable("gopls", @"C:\holyclauder\bin\gopls.exe")
-            .RegisterExecutable("jdtls", @"C:\holyclauder\bin\jdtls.cmd")
-            .RegisterExecutable("kotlin-lsp", @"C:\holyclauder\bin\kotlin-lsp.cmd")
             .RegisterExecutable("lua-language-server", @"C:\FakeApps\lua-language-server.exe")
-            .RegisterExecutable("php", @"C:\FakeApps\php.exe")
-            .RegisterExecutable("ruby", @"C:\FakeApps\ruby.exe")
-            .RegisterExecutable("gem", @"C:\FakeApps\gem.cmd")
-            .RegisterExecutable("ruby-lsp", @"C:\FakeApps\ruby-lsp.cmd")
-            .RegisterExecutable("sourcekit-lsp", @"C:\FakeApps\sourcekit-lsp.exe")
+            .RegisterExecutable("sqlite3", @"C:\FakeApps\sqlite3.exe")
             .RegisterExecutable("playwright", @"C:\FakeApps\playwright.cmd")
             .RegisterExecutable("chrome", @"C:\Program Files\Google\Chrome\Application\chrome.exe")
             .RegisterExecutable("psql", @"C:\Program Files\PostgreSQL\19\bin\psql.exe")
@@ -74,6 +68,16 @@ public sealed class ToolchainInstallerTests
             c.Arguments.Contains("Microsoft.VCRedist.2015+.x64"));
         Assert.Contains(runner.Calls, c =>
             c.Arguments.Any(a => a.Contains("@brightdata/cli@latest", StringComparison.Ordinal)));
+        Assert.Contains(runner.Calls, c => c.Arguments.Contains("DBBrowserForSQLite.DBBrowserForSQLite"));
+        Assert.DoesNotContain(runner.Calls, c => c.Arguments.Any(a =>
+            a.Contains("PHP.PHP", StringComparison.OrdinalIgnoreCase) ||
+            a.Contains("RubyInstallerTeam", StringComparison.OrdinalIgnoreCase) ||
+            a.Contains("Swift.Toolchain", StringComparison.OrdinalIgnoreCase) ||
+            a.Contains("intelephense", StringComparison.OrdinalIgnoreCase) ||
+            a.Contains("jdtls", StringComparison.OrdinalIgnoreCase) ||
+            a.Contains("kotlin-lsp", StringComparison.OrdinalIgnoreCase) ||
+            a.Contains("ruby-lsp", StringComparison.OrdinalIgnoreCase) ||
+            a.Contains("sourcekit-lsp", StringComparison.OrdinalIgnoreCase)));
         Assert.Contains(results, r => r.ComponentName == "Developer CLI & document tools" && r.Status == InstallStatus.Installed);
         Assert.Contains(results, r => r.ComponentName == "PostgreSQL & pgAdmin" && r.Status == InstallStatus.AlreadyInstalled);
     }

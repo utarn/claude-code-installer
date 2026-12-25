@@ -46,13 +46,13 @@ public sealed class ConfigLoaderTests
                 Assert.Equal("handgemacht-ai/done", mp.Repo);
             });
 
-        Assert.Equal(14, config.EnabledPlugins.Count);
+        Assert.Equal(13, config.EnabledPlugins.Count);
         Assert.Contains("utarn-skills@utarn", config.EnabledPlugins);
         Assert.Contains("done@done", config.EnabledPlugins);
         Assert.Contains("brightdata-plugin@claude-plugins-official", config.EnabledPlugins);
         Assert.Contains("csharp-lsp@claude-plugins-official", config.EnabledPlugins);
 
-        Assert.Equal(12, config.DisabledPlugins.Count);
+        Assert.Equal(8, config.DisabledPlugins.Count);
         Assert.Contains("gopls-lsp@claude-plugins-official", config.DisabledPlugins);
         Assert.Contains("security-guidance@claude-plugins-official", config.DisabledPlugins);
     }
@@ -167,7 +167,7 @@ public sealed class ConfigLoaderTests
         Assert.True(config.InstallPowerShell7);
         Assert.True(config.InstallClaudeCode);
         Assert.Equal(2, config.Marketplaces.Count);
-        Assert.Equal(14, config.EnabledPlugins.Count);
+        Assert.Equal(13, config.EnabledPlugins.Count);
     }
 
     [Fact]
