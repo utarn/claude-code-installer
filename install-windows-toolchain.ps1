@@ -1185,6 +1185,65 @@ function Invoke-Block3 {
     Ensure-Directory (Join-Path $Root 'data\claude')
     Ensure-Directory (Join-Path $Root 'plugins')
 
+    # Antigravity CLI (agy) + mirror Claude Code skills/plugins/rules
+    $agy = Resolve-CommandOrPath -Command 'agy.exe' -Paths @('%LOCALAPPDATA%\agy\bin\agy.exe')
+    if ($null -eq $agy) {
+        if ($DryRun) {
+            Write-Dry "Would install Antigravity CLI via 'https://antigravity.google/cli/install.ps1' and sync Claude skills/plugins."
+            Add-Result 'Antigravity CLI' 'dry-run' 'antigravity.google/cli/install.ps1'
+        } else {
+            try {
+                $ps = Resolve-CommandOrPath -Command 'pwsh.exe' -Paths @('C:\Program Files\PowerShell\7\pwsh.exe')
+                if (-not $ps) { $ps = Resolve-CommandOrPath -Command 'powershell.exe' }
+                if ($ps) {
+                    & $ps -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "irm 'https://antigravity.google/cli/install.ps1' | iex"
+                    if ($LASTEXITCODE -eq 0) { Write-Done 'Installed Antigravity CLI'; Add-Result 'Antigravity CLI' 'installed' 'agy' }
+                    else { Write-Warn ("Antigravity CLI installer exit " + $LASTEXITCODE); Add-Result 'Antigravity CLI' 'failed' 'install failed' }
+                }
+            } catch { Write-Warn ("Antigravity CLI install failed: " + $_.Exception.Message); Add-Result 'Antigravity CLI' 'failed' $_.Exception.Message }
+            Update-HCPathFromRegistry
+            $agy = Resolve-CommandOrPath -Command 'agy.exe' -Paths @('%LOCALAPPDATA%\agy\bin\agy.exe')
+        }
+    } else {
+        Write-Skip ("Antigravity CLI already present ($agy)")
+        Add-Result 'Antigravity CLI' 'skip' $agy
+    }
+    if (-not $DryRun) {
+        $claudeSkills = Join-Path $env:USERPROFILE '.claude\skills'
+        $agySkills = Join-Path $env:USERPROFILE '.gemini\config\skills'
+        if (Test-Path -LiteralPath $claudeSkills) {
+            Ensure-Directory $agySkills
+            foreach ($skillDir in Get-ChildItem -Directory -LiteralPath $claudeSkills) {
+                $destSkill = Join-Path $agySkills $skillDir.Name
+                if (-not (Test-Path -LiteralPath $destSkill)) {
+                    Copy-Item -Recurse -Force -LiteralPath $skillDir.FullName -Destination $destSkill
+                    Write-Done ("Synced Claude skill to Antigravity: " + $skillDir.Name)
+                }
+            }
+        }
+        $claudeRules = Join-Path $env:USERPROFILE '.claude\rules'
+        $agyRules = Join-Path $env:USERPROFILE '.gemini\config\rules'
+        if (Test-Path -LiteralPath $claudeRules) {
+            Ensure-Directory $agyRules
+            foreach ($ruleFile in Get-ChildItem -File -LiteralPath $claudeRules -Filter '*.md') {
+                $destRule = Join-Path $agyRules $ruleFile.Name
+                if (-not (Test-Path -LiteralPath $destRule)) {
+                    $content = Get-Content -LiteralPath $ruleFile.FullName -Raw
+                    if (-not $content.TrimStart().StartsWith('---')) {
+                        $content = "---`r`ntrigger: always_on`r`ndescription: `"Imported from Claude Code rule $($ruleFile.Name)`"`r`n---`r`n`r`n" + $content
+                    }
+                    Set-Content -LiteralPath $destRule -Value $content -Encoding UTF8
+                    Write-Done ("Synced Claude rule to Antigravity: " + $ruleFile.Name)
+                }
+            }
+        }
+        if ($agy -and (Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.claude\plugins'))) {
+            & $agy plugin import claude --force
+            if ($LASTEXITCODE -eq 0) { Write-Done 'Imported Claude Code plugins into Antigravity' }
+            else { Write-Warn ("agy plugin import failed (exit $LASTEXITCODE)") }
+        }
+    }
+
     if ($SkipSettings) {
         Write-Info 'Block 3 settings/plugins/rules skipped (-SkipSettings).'
         Add-Result 'Claude settings/plugins/rules' 'skip' '-SkipSettings'

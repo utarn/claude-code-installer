@@ -130,6 +130,7 @@ All keys reside under `<configuration><appSettings>` in `ClaudeCodeInstaller.exe
 | `WslDistroName` | `string` | `Ubuntu` | WSL distribution name passed to `wsl --install -d <name> --no-launch`. |
 | `InstallClaudeCode` | `bool` | `true` | Install or update the native Claude Code CLI (`claude`). |
 | `InstallExtendedToolchain` | `bool` | `true` | Check and install the extended toolchain from the four provisioning blocks (Python/uv, Go, Rust, C/C++ toolchains, npm/Python packages, CLI/document tools, Chrome/Playwright, LSP runtimes, PostgreSQL, pgAdmin). Existing components of any version are skipped; missing components get the latest stable release. |
+| `InstallAntigravityCli` | `bool` | `true` | Install Google Antigravity CLI (`agy`) if missing, mirror Claude Code global skills/rules into `~/.gemini/config/`, and run `agy plugin import claude --force` to import enabled Claude Code plugins. |
 | `InstallAndUpdatePlugins` | `bool` | `true` | Register/refresh plugin marketplaces and install/update/disable configured plugins. |
 | `InstallUserRules` | `bool` | `true` | Seed user rules (`context7.md`, `gitlab-mr-waiting.md`, `web-search.md`, `model-routing.md`) and `find-docs/SKILL.md`. |
 | `ConfigureTerminalAndPwshProfile` | `bool` | `true` | Set Windows Terminal `defaultProfile` to PowerShell 7 and add `ccc`/`cccc` shortcuts. |
@@ -158,6 +159,10 @@ Both `--option <value>` and `--option=<value>` forms are supported:
 | `--subagent-model <model>` | Override `SubagentModel` for this run. |
 | `--skip-prereqs` | Skip developer tools & CLI checks (Git, PowerShell 7, Windows Terminal, VS Code, Node.js, `gh`, `glab`, `bdata`). |
 | `--skip-extended-tools` | Skip the extended toolchain (language toolchains, npm/Python packages, LSP runtimes, PostgreSQL, pgAdmin). |
+| `--skip-antigravity` | Skip installing/syncing Antigravity CLI (`agy`). |
+| `--uninstall` | Uninstall only components recorded in `install-state.json` (and Antigravity CLI items installed by this installer). |
+| `--only-extended <match>` | Install or preview a single matching winget-backed extended tool and exit. |
+| `--only-antigravity` | Install/sync Antigravity CLI skills and plugins only, then exit. |
 | `--install-wsl` | Enable WSL 2 and Ubuntu WSL installation/check (`--install-ubuntu-wsl` is an alias). |
 | `--wsl-distro <name>` | Override the WSL distribution name (default: `Ubuntu`; implies `--install-wsl`). |
 | `--skip-wsl` | Disable WSL and Ubuntu WSL installation even if enabled in `.exe.config`. |

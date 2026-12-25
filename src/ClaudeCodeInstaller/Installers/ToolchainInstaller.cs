@@ -44,7 +44,41 @@ public sealed class ToolchainInstaller
 
     public string RootPath => _rootPath;
 
+    private string StateFilePath => Path.Combine(_rootPath, "install-state.json");
+
+    private static readonly JsonSerializerOptions StateJsonOptions = new() { WriteIndented = true };
+
+    private static readonly (string Name, string Id, string Command, string[]? Paths)[] CliWingetSpecs =
+    [
+        ("ripgrep", "BurntSushi.ripgrep.MSVC", "rg", null),
+        ("fd", "sharkdp.fd", "fd", null),
+        ("bat", "sharkdp.bat", "bat", null),
+        ("fzf", "junegunn.fzf", "fzf", null),
+        ("jq", "jqlang.jq", "jq", null),
+        ("tree", "GnuWin32.Tree", "tree", null),
+        ("shellcheck", "koalaman.shellcheck", "shellcheck", null),
+        ("7-Zip", "7zip.7zip", "7z", [@"C:\Program Files\7-Zip\7z.exe"]),
+        ("SQLite CLI", "SQLite.SQLite", "sqlite3", null),
+        ("Poppler", "oschwartz10612.Poppler", "pdftotext", null),
+        ("QPDF", "QPDF.QPDF", "qpdf", null),
+        ("mutool", "ArtifexSoftware.mutool", "mutool", null),
+        ("GnuPG", "GnuPG.Gpg4win", "gpg", null),
+        ("Sysinternals Suite", "Microsoft.Sysinternals.Suite", "", [@"C:\Program Files\SysinternalsSuite"])
+    ];
+
     private enum Outcome { Existing, Installed, DryRun, Skipped, Failed }
+
+    private sealed class InstallRecord
+    {
+        public string Kind { get; set; } = string.Empty;
+        public string Target { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+    }
+
+    private sealed class InstallState
+    {
+        public List<InstallRecord> Components { get; set; } = [];
+    }
 
     private sealed class Section
     {
@@ -140,6 +174,205 @@ public sealed class ToolchainInstaller
         results.Add(database.ToResult(config.DryRun));
 
         return results;
+    }
+
+    /// <summary>
+    /// Installs a single matching winget-backed extended tool (used for targeted smoke tests)
+    /// and records it in the install state manifest.
+    /// </summary>
+    public async Task<IReadOnlyList<InstallStepResult>> InstallOnlyAsync(
+        string match,
+        InstallerConfig config,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(match);
+        ArgumentNullException.ThrowIfNull(config);
+
+        (string Name, string Id, string Command, string[]? Paths)? found = null;
+        foreach (var spec in CliWingetSpecs)
+        {
+            if (spec.Name.Contains(match, StringComparison.OrdinalIgnoreCase) ||
+                spec.Id.Contains(match, StringComparison.OrdinalIgnoreCase) ||
+                (!string.IsNullOrWhiteSpace(spec.Command) &&
+                 spec.Command.Contains(match, StringComparison.OrdinalIgnoreCase)))
+            {
+                found = spec;
+                break;
+            }
+        }
+
+        if (found is null)
+        {
+            return [new InstallStepResult("Extended toolchain", InstallStatus.Failed, $"No extended tool matches '{match}'.")];
+        }
+
+        var section = new Section(found.Value.Name);
+        Outcome outcome = await EnsureWingetToolAsync(
+            found.Value.Name,
+            found.Value.Id,
+            string.IsNullOrWhiteSpace(found.Value.Command) ? null : found.Value.Command,
+            found.Value.Paths,
+            null,
+            config,
+            ct).ConfigureAwait(false);
+        section.Record(outcome);
+        return [section.ToResult(config.DryRun)];
+    }
+
+    /// <summary>
+    /// Removes components recorded in <c>install-state.json</c>, leaving pre-existing tools untouched.
+    /// </summary>
+    public async Task<IReadOnlyList<InstallStepResult>> UninstallAllAsync(
+        InstallerConfig config,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+
+        InstallState? state = LoadState();
+        if (state is null || state.Components.Count == 0)
+        {
+            return [new InstallStepResult("Extended toolchain uninstall", InstallStatus.Skipped, "No recorded installed components found.")];
+        }
+
+        int uninstalled = 0;
+        int planned = 0;
+        var failures = new List<string>();
+
+        foreach (InstallRecord record in state.Components.AsEnumerable().Reverse())
+        {
+            ct.ThrowIfCancellationRequested();
+            if (config.DryRun)
+            {
+                ConsoleUi.WriteInfo($"[DryRun] Would uninstall recorded component: {record.Kind} {record.Target} ({record.Name}).");
+                planned++;
+                continue;
+            }
+
+            bool ok = await UninstallRecordAsync(record, ct).ConfigureAwait(false);
+            if (ok) uninstalled++;
+            else failures.Add($"{record.Name} ({record.Kind}:{record.Target})");
+        }
+
+        if (!config.DryRun)
+        {
+            try
+            {
+                if (File.Exists(StateFilePath)) File.Delete(StateFilePath);
+            }
+            catch (Exception ex)
+            {
+                failures.Add("state file cleanup: " + ex.Message);
+            }
+        }
+
+        string message = config.DryRun
+            ? $"[DryRun] Would uninstall {planned} recorded component(s)."
+            : $"Uninstalled {uninstalled} component(s)" + (failures.Count > 0 ? $", {failures.Count} failed." : ".");
+
+        InstallStatus status = config.DryRun
+            ? InstallStatus.DryRun
+            : failures.Count > 0
+                ? InstallStatus.Failed
+                : uninstalled > 0 ? InstallStatus.Installed : InstallStatus.AlreadyInstalled;
+
+        return [new InstallStepResult("Extended toolchain uninstall", status, message)];
+    }
+
+    private async Task<bool> UninstallRecordAsync(InstallRecord record, CancellationToken ct)
+    {
+        switch (record.Kind.ToLowerInvariant())
+        {
+            case "winget":
+            {
+                InstallStepResult result = await _wingetHelper.UninstallAsync(record.Target, record.Name, dryRun: false, ct).ConfigureAwait(false);
+                return result.IsSuccess;
+            }
+            case "npm":
+            {
+                string? npm = FindNpm();
+                if (npm is null) return false;
+                ProcessResult result = await _runner.RunAsync(npm, ["uninstall", "-g", record.Target], timeout: PackageManagerTimeout, cancellationToken: ct).ConfigureAwait(false);
+                return result.IsSuccess;
+            }
+            case "pip":
+            {
+                string? python = FindPython();
+                if (python is null) return false;
+                ProcessResult result = await _runner.RunAsync(python, ["-m", "pip", "uninstall", "-y", record.Target], timeout: PackageManagerTimeout, cancellationToken: ct).ConfigureAwait(false);
+                return result.IsSuccess;
+            }
+            case "pacman":
+            {
+                string? pacman = _runner.FindExecutable("pacman", [@"C:\msys64\usr\bin\pacman.exe"]);
+                if (pacman is null) return false;
+                ProcessResult result = await _runner.RunAsync(pacman, ["-R", "--noconfirm", record.Target], timeout: PackageManagerTimeout, cancellationToken: ct).ConfigureAwait(false);
+                return result.IsSuccess;
+            }
+            case "gem":
+            {
+                string? gem = _runner.FindExecutable("gem", [@"C:\Ruby40-x64\bin\gem.cmd"]);
+                if (gem is null) return false;
+                ProcessResult result = await _runner.RunAsync(gem, ["uninstall", "-y", record.Target], timeout: PackageManagerTimeout, cancellationToken: ct).ConfigureAwait(false);
+                return result.IsSuccess;
+            }
+            case "directory":
+            {
+                if (!Directory.Exists(record.Target)) return true;
+                Directory.Delete(record.Target, recursive: true);
+                return true;
+            }
+            case "file":
+            {
+                if (File.Exists(record.Target)) File.Delete(record.Target);
+                return true;
+            }
+            case "env":
+            {
+                Environment.SetEnvironmentVariable(record.Target, null, EnvironmentVariableTarget.User);
+                return true;
+            }
+            case "postgres":
+            {
+                string uninstaller = Path.Combine(record.Target, "uninstall-postgresql.exe");
+                if (!File.Exists(uninstaller)) return false;
+                ProcessResult result = await _runner.RunAsync(uninstaller, ["--mode", "unattended"], timeout: InstallTimeout, cancellationToken: ct).ConfigureAwait(false);
+                return result.IsSuccess;
+            }
+            default:
+                return false;
+        }
+    }
+
+    private InstallState? LoadState()
+    {
+        if (!File.Exists(StateFilePath)) return null;
+        try
+        {
+            return JsonSerializer.Deserialize<InstallState>(File.ReadAllText(StateFilePath, Encoding.UTF8));
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private void SaveState(InstallState state)
+    {
+        if (!_allowSystemWrites) return;
+        Directory.CreateDirectory(_rootPath);
+        File.WriteAllText(StateFilePath, JsonSerializer.Serialize(state, StateJsonOptions), new UTF8Encoding(false));
+    }
+
+    private void RecordInstalled(string kind, string target, string name)
+    {
+        if (!_allowSystemWrites) return;
+        InstallState state = LoadState() ?? new InstallState();
+        bool existsList = state.Components.Any(r =>
+            string.Equals(r.Kind, kind, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(r.Target, target, StringComparison.OrdinalIgnoreCase));
+        if (existsList) return;
+        state.Components.Add(new InstallRecord { Kind = kind, Target = target, Name = name });
+        SaveState(state);
     }
 
     // -------------------------------------------------------------------------
@@ -264,58 +497,14 @@ public sealed class ToolchainInstaller
             return Outcome.Failed;
         }
         ConsoleUi.WriteSuccess("Cloned source repository.");
+        RecordInstalled("directory", srcDir, "Source repo");
         return Outcome.Installed;
     }
 
     private async Task<Outcome> EnsurePythonAsync(InstallerConfig config, CancellationToken ct)
     {
-        string? existing = FindPython();
-        if (existing is not null)
-        {
-            ConsoleUi.WriteSuccess($"Python already present ({existing}).");
-            return Outcome.Existing;
-        }
-        if (config.DryRun)
-        {
-            ConsoleUi.WriteInfo("[DryRun] Would resolve latest stable Python from python.org and install all-users with pip and dev headers.");
-            return Outcome.DryRun;
-        }
-        try
-        {
-            string html = await GetStringAsync("https://www.python.org/ftp/python/", ct).ConfigureAwait(false);
-            var versions = Regex.Matches(html, "href=\"(\\d+)\\.(\\d+)\\.(\\d+)/\"")
-                .Select(static m => new Version(int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value), int.Parse(m.Groups[3].Value)))
-                .Distinct()
-                .ToList();
-            if (versions.Count == 0)
-            {
-                throw new InvalidOperationException("Could not parse python.org release listing.");
-            }
-            Version latest = versions.Max()!;
-            string version = $"{latest.Major}.{latest.Minor}.{latest.Build}";
-            string installerName = $"python-{version}-amd64.exe";
-            string installerUrl = $"https://www.python.org/ftp/python/{version}/{installerName}";
-            string installerPath = await DownloadAsync(installerUrl, installerName, ct).ConfigureAwait(false);
-            ProcessResult result = await _runner.RunAsync(
-                installerPath,
-                ["/quiet", "InstallAllUsers=1", "PrependPath=1", "Include_launcher=1", "Include_pip=1", "Include_test=0", "SimpleInstall=0"],
-                timeout: InstallTimeout,
-                cancellationToken: ct).ConfigureAwait(false);
-            if (result.ExitCode == 0 || IsMsiRebootSuccess(result.ExitCode))
-            {
-                ConsoleUi.WriteSuccess($"Installed Python {version}.");
-                RefreshPathIfAllowed();
-                return Outcome.Installed;
-            }
-            ConsoleUi.WriteWarning($"Python installer exited with code {result.ExitCode}.");
-            return Outcome.Failed;
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-        catch (Exception ex)
-        {
-            ConsoleUi.WriteWarning($"Python direct install failed ({ex.Message}); trying winget Python.Python.3.14.");
-            return await EnsureWingetToolAsync("Python", "Python.Python.3.14", "python", null, null, config, ct).ConfigureAwait(false);
-        }
+        return await EnsureWingetToolAsync(
+            "Python", "Python.Python.3.14", "python", null, null, config, ct).ConfigureAwait(false);
     }
 
     private async Task<Outcome> EnsureUvAsync(InstallerConfig config, CancellationToken ct)
@@ -344,6 +533,7 @@ public sealed class ToolchainInstaller
             return Outcome.Failed;
         }
         ConsoleUi.WriteSuccess("Installed uv.");
+        RecordInstalled("pip", "uv", "uv");
         return Outcome.Installed;
     }
 
@@ -410,6 +600,7 @@ public sealed class ToolchainInstaller
                 TryDeleteDirectory(staging);
             }
             ConsoleUi.WriteSuccess($"Installed Go {version}.");
+            RecordInstalled("directory", Path.Combine(_rootPath, "tools", "go"), "Go");
             return Outcome.Installed;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
@@ -522,6 +713,10 @@ public sealed class ToolchainInstaller
             return Outcome.Failed;
         }
         ConsoleUi.WriteSuccess("Installed MSYS2 GNU toolchain.");
+        foreach (string pkg in needed.Distinct())
+        {
+            RecordInstalled("pacman", pkg, pkg);
+        }
         return Outcome.Installed;
     }
 
@@ -634,6 +829,10 @@ public sealed class ToolchainInstaller
             return Outcome.Failed;
         }
         ConsoleUi.WriteSuccess($"Installed {groupName}: {string.Join(", ", missing)}");
+        foreach (string pkg in missing)
+        {
+            RecordInstalled("npm", pkg, pkg);
+        }
         RefreshPathIfAllowed();
         return Outcome.Installed;
     }
@@ -739,6 +938,10 @@ public sealed class ToolchainInstaller
             return Outcome.Failed;
         }
         ConsoleUi.WriteSuccess($"Installed {groupName}: {string.Join(", ", pipNames)}");
+        foreach (string pkg in pipNames)
+        {
+            RecordInstalled("pip", pkg, pkg);
+        }
         return Outcome.Installed;
     }
 
@@ -799,6 +1002,7 @@ public sealed class ToolchainInstaller
                 ProcessResult result = await _runner.RunAsync(playwright, ["install", "chromium"], timeout: InstallTimeout, cancellationToken: ct).ConfigureAwait(false);
                 section.Record(result.IsSuccess ? Outcome.Installed : Outcome.Failed);
                 if (!result.IsSuccess) ConsoleUi.WriteWarning($"playwright install failed (exit {result.ExitCode}).");
+                else RecordInstalled("directory", browserDir, "Playwright browsers");
             }
         }
         else if (config.DryRun)
@@ -868,6 +1072,7 @@ public sealed class ToolchainInstaller
             return Outcome.Failed;
         }
         ConsoleUi.WriteSuccess("Installed gopls.");
+        RecordInstalled("file", Path.Combine(gobin, "gopls.exe"), "gopls");
         return Outcome.Installed;
     }
 
@@ -894,6 +1099,8 @@ public sealed class ToolchainInstaller
         ProcessResult r2 = await _runner.RunAsync(gem, ["install", "bundler", "--no-document"], timeout: PackageManagerTimeout, cancellationToken: ct).ConfigureAwait(false);
         if (!r1.IsSuccess || !r2.IsSuccess) return Outcome.Failed;
         ConsoleUi.WriteSuccess("Installed ruby-lsp and bundler.");
+        RecordInstalled("gem", "ruby-lsp", "ruby-lsp");
+        RecordInstalled("gem", "bundler", "bundler");
         return Outcome.Installed;
     }
 
@@ -949,6 +1156,8 @@ public sealed class ToolchainInstaller
             ProcessResult tarResult = await _runner.RunAsync("tar.exe", ["-xzf", tarPath, "-C", jdtTarget], timeout: InstallTimeout, cancellationToken: ct).ConfigureAwait(false);
             if (!tarResult.IsSuccess) return Outcome.Failed;
             ConsoleUi.WriteSuccess($"Installed JDK 25 and JDT.LS {jdtVersion}.");
+            RecordInstalled("directory", Path.Combine(_rootPath, "tools", "java"), "Temurin JDK 25");
+            RecordInstalled("directory", Path.Combine(_rootPath, "tools", "jdtls"), "JDT.LS");
             return Outcome.Installed;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
@@ -981,6 +1190,7 @@ public sealed class ToolchainInstaller
             ProcessResult result = await _runner.RunAsync("tar.exe", ["-xzf", archive, "-C", target], timeout: InstallTimeout, cancellationToken: ct).ConfigureAwait(false);
             if (!result.IsSuccess) return Outcome.Failed;
             ConsoleUi.WriteSuccess("Installed Kotlin LSP 271.3588.0 (best effort).");
+            RecordInstalled("directory", Path.Combine(_rootPath, "tools", "kotlin-lsp"), "Kotlin LSP");
             return Outcome.Installed;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
@@ -1092,6 +1302,7 @@ public sealed class ToolchainInstaller
                 return Outcome.Failed;
             }
             ConsoleUi.WriteSuccess($"Installed PostgreSQL {version}.");
+            RecordInstalled("postgres", prefix, $"PostgreSQL {version}");
 
             string psql = Path.Combine(prefix, "bin", "psql.exe");
             var pgEnv = new Dictionary<string, string?> { ["PGPASSWORD"] = password };
@@ -1115,6 +1326,7 @@ public sealed class ToolchainInstaller
                     "HOLYCLAUDER_PUBLISHED_PORTS=3000,5173,5174,5175,4321,4322,4323,4173,4174,4175,8000,8001,8002"
                 ]) + "\r\n";
                 File.WriteAllText(envPath, envContent, new UTF8Encoding(false));
+                RecordInstalled("file", envPath, ".env");
                 ApplyUserEnvironmentVariables(false, new Dictionary<string, string>
                 {
                     ["PGHOST"] = "localhost",
@@ -1132,6 +1344,7 @@ public sealed class ToolchainInstaller
                             "Name: libpq\nDescription: PostgreSQL libpq library\nVersion: 19.0\n" +
                             "Libs: -L${libdir} -lpq\nCflags: -I${includedir}\n";
                 File.WriteAllText(pkgConfigPath, pc, new UTF8Encoding(false));
+                RecordInstalled("file", pkgConfigPath, "libpq.pc");
             }
             return Outcome.Installed;
         }
@@ -1179,7 +1392,10 @@ public sealed class ToolchainInstaller
                     }
                 }
             };
-            File.WriteAllText(Path.Combine(pgAdminDir, "servers.json"), JsonSerializer.Serialize(servers, new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
+            string serversPath = Path.Combine(pgAdminDir, "servers.json");
+            bool serversExisted = File.Exists(serversPath);
+            File.WriteAllText(serversPath, JsonSerializer.Serialize(servers, new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
+            if (!serversExisted) RecordInstalled("file", serversPath, "pgAdmin servers.json");
             string pgPassDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "postgresql");
             Directory.CreateDirectory(pgPassDir);
             string pgPassPath = Path.Combine(pgPassDir, "pgpass.conf");
@@ -1187,6 +1403,7 @@ public sealed class ToolchainInstaller
             if (!File.Exists(pgPassPath) && !string.IsNullOrWhiteSpace(password))
             {
                 File.WriteAllText(pgPassPath, $"localhost:5432:holyclauder:holyclauder:{password}", new UTF8Encoding(false));
+                RecordInstalled("file", pgPassPath, "pgpass.conf");
             }
         }
         ConsoleUi.WriteSuccess("Installed and preconfigured pgAdmin 4.");
@@ -1228,6 +1445,7 @@ public sealed class ToolchainInstaller
             ConsoleUi.WriteWarning($"winget could not install {name}: {result.Message}");
             return Outcome.Failed;
         }
+        RecordInstalled("winget", packageId, name);
         RefreshPathIfAllowed();
         return Outcome.Installed;
     }
@@ -1278,6 +1496,7 @@ public sealed class ToolchainInstaller
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, content, new UTF8Encoding(false));
         ConsoleUi.WriteSuccess($"Created shim: {path}");
+        RecordInstalled("file", path, "shim");
     }
 
     private void EnsureLockHelperFile()
@@ -1318,6 +1537,7 @@ public sealed class ToolchainInstaller
             }
             """;
         File.WriteAllText(helperPath, helper, new UTF8Encoding(false));
+        RecordInstalled("file", helperPath, "hc-install-lock.ps1");
     }
 
     private void ApplyPathEntries(bool dryRun, params string[] entries)
@@ -1354,6 +1574,7 @@ public sealed class ToolchainInstaller
             }
             if (!_allowSystemWrites) continue;
             Environment.SetEnvironmentVariable(key, value, EnvironmentVariableTarget.User);
+            RecordInstalled("env", key, key);
             ConsoleUi.WriteInfo($"Set User environment variable {key}.");
         }
     }

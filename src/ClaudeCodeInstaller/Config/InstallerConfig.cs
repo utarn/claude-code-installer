@@ -60,6 +60,7 @@ public sealed class InstallerConfig
     public string BrightDataCliPackage { get; set; } = DefaultValues.BrightDataCliPackage;
     public bool InstallClaudeCode { get; set; } = DefaultValues.InstallClaudeCode;
     public bool InstallExtendedToolchain { get; set; } = DefaultValues.InstallExtendedToolchain;
+    public bool InstallAntigravityCli { get; set; } = DefaultValues.InstallAntigravityCli;
     public bool InstallAndUpdatePlugins { get; set; } = DefaultValues.InstallAndUpdatePlugins;
     public bool InstallUserRules { get; set; } = DefaultValues.InstallUserRules;
     public bool ConfigureTerminalAndPwshProfile { get; set; } = DefaultValues.ConfigureTerminalAndPwshProfile;
@@ -71,6 +72,9 @@ public sealed class InstallerConfig
     // 7. CLI Runtime Flags & Load Diagnostics
     public bool DryRun { get; set; }
     public bool Unattended { get; set; }
+    public bool Uninstall { get; set; }
+    public string? OnlyExtendedTool { get; set; }
+    public bool OnlyAntigravity { get; set; }
     public bool UpdateOnly { get; set; }
     public bool SkipPrereqs { get; set; }
     public string? GenerateConfigPath { get; set; }

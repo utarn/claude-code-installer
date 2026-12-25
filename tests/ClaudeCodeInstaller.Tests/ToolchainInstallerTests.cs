@@ -91,4 +91,41 @@ public sealed class ToolchainInstallerTests
         Assert.Equal(InstallStatus.Skipped, result.Status);
         Assert.Empty(runner.Calls);
     }
+
+    [Fact]
+    public async Task ToolchainInstaller_InstallOnlyThenUninstall_UsesStateManifestAndRemovesOnlyRecordedTool()
+    {
+        using var temp = new TempDirectoryScope();
+        string root = temp.GetPath("holyclauder");
+        var runner = new FakeProcessRunner()
+            .RegisterExecutable("winget.exe", @"C:\FakeWindowsApps\winget.exe");
+        var installer = new ToolchainInstaller(runner, rootPath: root, allowSystemWrites: true);
+
+        IReadOnlyList<InstallStepResult> installResults = await installer.InstallOnlyAsync("jq", new InstallerConfig());
+        Assert.Equal(InstallStatus.Installed, Assert.Single(installResults).Status);
+        Assert.True(File.Exists(Path.Combine(root, "install-state.json")));
+        Assert.Contains(runner.Calls, c => c.Arguments.Contains("jqlang.jq"));
+
+        IReadOnlyList<InstallStepResult> uninstallResults = await installer.UninstallAllAsync(new InstallerConfig { Uninstall = true });
+        Assert.Equal(InstallStatus.Installed, Assert.Single(uninstallResults).Status);
+        Assert.False(File.Exists(Path.Combine(root, "install-state.json")));
+        Assert.Contains(runner.Calls, c => c.Arguments.Contains("uninstall") && c.Arguments.Contains("jqlang.jq"));
+    }
+
+    [Fact]
+    public async Task ToolchainInstaller_UninstallDryRun_DoesNotSpawnProcesses()
+    {
+        using var temp = new TempDirectoryScope();
+        string root = temp.GetPath("holyclauder");
+        Directory.CreateDirectory(root);
+        File.WriteAllText(Path.Combine(root, "install-state.json"), "{\"Components\":[{\"Kind\":\"winget\",\"Target\":\"jqlang.jq\",\"Name\":\"jq\"}]}");
+        var runner = new FakeProcessRunner();
+        var installer = new ToolchainInstaller(runner, rootPath: root, allowSystemWrites: true);
+
+        IReadOnlyList<InstallStepResult> results = await installer.UninstallAllAsync(new InstallerConfig { DryRun = true });
+
+        Assert.Equal(InstallStatus.DryRun, Assert.Single(results).Status);
+        Assert.Empty(runner.Calls);
+        Assert.True(File.Exists(Path.Combine(root, "install-state.json")));
+    }
 }

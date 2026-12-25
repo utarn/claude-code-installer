@@ -125,6 +125,64 @@ public sealed class WingetHelper
     }
 
     /// <summary>
+    /// Uninstalls a package silently via <c>winget</c>.
+    /// </summary>
+    public async Task<InstallStepResult> UninstallAsync(
+        string packageId,
+        string displayName,
+        bool dryRun,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(packageId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
+
+        string[] args =
+        [
+            "uninstall",
+            "--id",
+            packageId,
+            "--exact",
+            "--silent",
+            "--accept-source-agreements",
+            "--disable-interactivity"
+        ];
+
+        if (dryRun)
+        {
+            string dryRunMessage = $"[DryRun] Would uninstall {displayName} via 'winget {string.Join(' ', args)}'.";
+            ConsoleUi.WriteInfo(dryRunMessage);
+            return new InstallStepResult(displayName, InstallStatus.DryRun, dryRunMessage);
+        }
+
+        string? wingetPath = FindWingetPath();
+        if (string.IsNullOrWhiteSpace(wingetPath))
+        {
+            return new InstallStepResult(
+                displayName,
+                InstallStatus.Failed,
+                "winget.exe was not found on PATH or at '%LOCALAPPDATA%\\Microsoft\\WindowsApps\\winget.exe'.");
+        }
+
+        ConsoleUi.WriteInfo($"Uninstalling {displayName} via winget ({packageId})...");
+        ProcessResult result = await _processRunner
+            .RunAsync(wingetPath, args, timeout: DefaultWingetTimeout, cancellationToken: ct)
+            .ConfigureAwait(false);
+
+        if (result.IsSuccess)
+        {
+            string message = $"Uninstalled {displayName} via winget ({packageId}).";
+            ConsoleUi.WriteSuccess(message);
+            return new InstallStepResult(displayName, InstallStatus.Installed, message);
+        }
+
+        string detail = ExtractConciseFailureDetail(result);
+        return new InstallStepResult(
+            displayName,
+            InstallStatus.Failed,
+            $"winget uninstall for '{packageId}' exited with code {result.ExitCode}{detail}");
+    }
+
+    /// <summary>
     /// Determines whether the exit code indicates the package is already installed with no applicable upgrade.
     /// </summary>
     public static bool IsAlreadyUpToDateExitCode(int exitCode) =>

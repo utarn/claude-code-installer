@@ -168,6 +168,7 @@ public static class ConfigLoader
         sb.AppendLine($"""    <add key="WslDistroName" value="{EscAttr(DefaultValues.WslDistroName)}" />""");
         sb.AppendLine($"""    <add key="InstallClaudeCode" value="{BoolStr(DefaultValues.InstallClaudeCode)}" />""");
         sb.AppendLine($"""    <add key="InstallExtendedToolchain" value="{BoolStr(DefaultValues.InstallExtendedToolchain)}" />""");
+        sb.AppendLine($"""    <add key="InstallAntigravityCli" value="{BoolStr(DefaultValues.InstallAntigravityCli)}" />""");
         sb.AppendLine($"""    <add key="InstallAndUpdatePlugins" value="{BoolStr(DefaultValues.InstallAndUpdatePlugins)}" />""");
         sb.AppendLine($"""    <add key="InstallUserRules" value="{BoolStr(DefaultValues.InstallUserRules)}" />""");
         sb.AppendLine($"""    <add key="ConfigureTerminalAndPwshProfile" value="{BoolStr(DefaultValues.ConfigureTerminalAndPwshProfile)}" />""");
@@ -203,12 +204,16 @@ public static class ConfigLoader
           --subagent-model <model>   Override SubagentModel
           --skip-prereqs             Skip developer tools & CLI checks (Git, PS7, WT, VS Code, Node, gh, glab, bdata)
           --skip-extended-tools      Skip language toolchains, npm/Python packages, LSP runtimes, PostgreSQL, pgAdmin
+          --skip-antigravity         Skip installing Antigravity CLI (agy) and syncing Claude skills/plugins
           --install-wsl              Enable WSL 2 and Ubuntu WSL installation/check
           --wsl-distro <name>        Override WSL distribution name (default: Ubuntu; implies --install-wsl)
           --skip-wsl                 Disable WSL and Ubuntu WSL installation even if enabled in .exe.config
           --update-only              Update installed tools, Claude Code, plugins, and user configuration only
           --unattended               Run non-interactively without prompts or exit pause
           --dry-run                  Preview all actions without modifying disk or registry
+          --uninstall                Uninstall only components recorded as installed by this installer
+          --only-extended <match>    Install (or preview) a single matching winget-backed extended tool and exit
+          --only-antigravity         Install/sync Antigravity CLI (agy) skills and plugins only, then exit
           --generate-config [path]   Write a clean default .exe.config template and exit
           --help, -h                 Show this help message and exit
         """;
@@ -468,6 +473,7 @@ public static class ConfigLoader
         config.WslDistroName = GetNonEmptyString(settings, nameof(config.WslDistroName), DefaultValues.WslDistroName);
         config.InstallClaudeCode = GetBool(settings, nameof(config.InstallClaudeCode), DefaultValues.InstallClaudeCode, warnings);
         config.InstallExtendedToolchain = GetBool(settings, nameof(config.InstallExtendedToolchain), DefaultValues.InstallExtendedToolchain, warnings);
+        config.InstallAntigravityCli = GetBool(settings, nameof(config.InstallAntigravityCli), DefaultValues.InstallAntigravityCli, warnings);
         config.InstallAndUpdatePlugins = GetBool(settings, nameof(config.InstallAndUpdatePlugins), DefaultValues.InstallAndUpdatePlugins, warnings);
         config.InstallUserRules = GetBool(settings, nameof(config.InstallUserRules), DefaultValues.InstallUserRules, warnings);
         config.ConfigureTerminalAndPwshProfile = GetBool(
@@ -630,6 +636,10 @@ public static class ConfigLoader
                     config.InstallExtendedToolchain = false;
                     break;
 
+                case "--skip-antigravity":
+                    config.InstallAntigravityCli = false;
+                    break;
+
                 case "--install-wsl":
                 case "--install-ubuntu-wsl":
                     config.InstallWsl = true;
@@ -661,6 +671,22 @@ public static class ConfigLoader
 
                 case "--dry-run":
                     config.DryRun = true;
+                    break;
+
+                case "--uninstall":
+                    config.Uninstall = true;
+                    break;
+
+                case "--only-extended":
+                    if (TryReadOptionValue(option, inlineValue, args, ref i, warnings, out string onlyExtended) &&
+                        !string.IsNullOrWhiteSpace(onlyExtended))
+                    {
+                        config.OnlyExtendedTool = onlyExtended.Trim();
+                    }
+                    break;
+
+                case "--only-antigravity":
+                    config.OnlyAntigravity = true;
                     break;
 
                 case "--generate-config":

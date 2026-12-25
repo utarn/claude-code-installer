@@ -79,6 +79,46 @@ internal static class Program
             WriteStartupOverview(config);
 
             IProcessRunner runner = processRunner ?? new ProcessRunner();
+
+            if (config.Uninstall)
+            {
+                var uninstallToolchain = new ToolchainInstaller(runner, httpClient, allowSystemWrites: !isIsolatedTestRun);
+                var uninstallResults = new List<InstallStepResult>();
+                uninstallResults.AddRange(await uninstallToolchain
+                    .UninstallAllAsync(config, externalCancellationToken)
+                    .ConfigureAwait(false));
+
+                var uninstallAntigravity = new AntigravityCliService(runner, userProfilePath, localAppDataPath, allowSystemWrites: !isIsolatedTestRun);
+                uninstallResults.Add(await uninstallAntigravity
+                    .UninstallAsync(config, externalCancellationToken)
+                    .ConfigureAwait(false));
+
+                WriteToolchainCommandSummary("Uninstall", config.DryRun, uninstallResults);
+                PauseOnExitIfAppropriate(config, isIsolatedTestRun);
+                return uninstallResults.Any(static r => r.Status == InstallStatus.Failed) ? ExitError : ExitSuccess;
+            }
+
+            if (!string.IsNullOrWhiteSpace(config.OnlyExtendedTool))
+            {
+                var singleToolchain = new ToolchainInstaller(runner, httpClient, allowSystemWrites: !isIsolatedTestRun);
+                IReadOnlyList<InstallStepResult> singleResults = await singleToolchain
+                    .InstallOnlyAsync(config.OnlyExtendedTool, config, externalCancellationToken)
+                    .ConfigureAwait(false);
+                WriteToolchainCommandSummary("Single component", config.DryRun, singleResults);
+                PauseOnExitIfAppropriate(config, isIsolatedTestRun);
+                return singleResults.Any(static r => r.Status == InstallStatus.Failed) ? ExitError : ExitSuccess;
+            }
+
+            if (config.OnlyAntigravity)
+            {
+                var antigravityOnly = new AntigravityCliService(runner, userProfilePath, localAppDataPath, allowSystemWrites: !isIsolatedTestRun);
+                InstallStepResult antigravityOnlyResult = await antigravityOnly
+                    .InstallAndSyncAsync(config, externalCancellationToken)
+                    .ConfigureAwait(false);
+                WriteToolchainCommandSummary("Antigravity CLI", config.DryRun, [antigravityOnlyResult]);
+                PauseOnExitIfAppropriate(config, isIsolatedTestRun);
+                return antigravityOnlyResult.Status == InstallStatus.Failed ? ExitError : ExitSuccess;
+            }
             var runWarnings = new List<string>();
             var summarySteps = new List<InstallStepResult>(8);
 
@@ -177,6 +217,20 @@ internal static class Program
             runWarnings.AddRange(pluginSummary.Warnings);
             summarySteps.Add(BuildPluginStepResult(config, pluginSummary, claudeExecutablePath));
 
+            if (!isIsolatedTestRun && config.InstallAntigravityCli)
+            {
+                externalCancellationToken.ThrowIfCancellationRequested();
+                var antigravityService = new AntigravityCliService(runner, userProfilePath, localAppDataPath);
+                InstallStepResult antigravityResult = await antigravityService
+                    .InstallAndSyncAsync(config, externalCancellationToken)
+                    .ConfigureAwait(false);
+                summarySteps.Add(antigravityResult);
+                if (antigravityResult.Status == InstallStatus.Failed)
+                {
+                    runWarnings.Add($"{antigravityResult.ComponentName}: {antigravityResult.Message}");
+                }
+            }
+
             bool criticalFailure = !config.DryRun && claudeCliResult.Status == InstallStatus.Failed;
 
             WriteFinalSummary(config, summarySteps, settingsResult, pluginSummary, runWarnings, criticalFailure);
@@ -251,6 +305,21 @@ internal static class Program
         if (config.UpdateOnly)
         {
             activeFlags.Add("UPDATE ONLY");
+        }
+
+        if (config.Uninstall)
+        {
+            activeFlags.Add("UNINSTALL");
+        }
+
+        if (!string.IsNullOrWhiteSpace(config.OnlyExtendedTool))
+        {
+            activeFlags.Add($"ONLY EXTENDED: {config.OnlyExtendedTool}");
+        }
+
+        if (config.OnlyAntigravity)
+        {
+            activeFlags.Add("ONLY ANTIGRAVITY");
         }
 
         if (config.SkipPrereqs)
@@ -360,6 +429,30 @@ internal static class Program
             $"Marketplaces: {summary.MarketplacesAddedOrChecked}, Installed: {summary.InstalledPlugins.Count}, Updated: {summary.UpdatedPlugins.Count}, Disabled: {summary.DisabledPlugins.Count}.";
 
         return new InstallStepResult("Skills & Plugins", InstallStatus.Installed, detail);
+    }
+
+    private static void WriteToolchainCommandSummary(
+        string title,
+        bool dryRun,
+        IReadOnlyList<InstallStepResult> results)
+    {
+        Console.WriteLine();
+        Console.WriteLine("================================================================");
+        Console.WriteLine($"  {title} Summary");
+        Console.WriteLine("================================================================");
+        foreach (InstallStepResult result in results)
+        {
+            ConsoleUi.WriteKeyValue(result.ComponentName, $"{result.Status}: {result.Message}");
+        }
+        Console.WriteLine();
+        if (dryRun)
+        {
+            ConsoleUi.WriteSuccess("Dry-run completed. Re-run without --dry-run to apply changes.");
+        }
+        else
+        {
+            ConsoleUi.WriteSuccess($"{title} completed.");
+        }
     }
 
     private static void WriteFinalSummary(

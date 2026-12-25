@@ -64,6 +64,7 @@ public static class DefaultValues
     public const string BrightDataCliPackage = "@brightdata/cli";
     public const bool InstallClaudeCode = true;
     public const bool InstallExtendedToolchain = true;
+    public const bool InstallAntigravityCli = true;
     public const bool InstallAndUpdatePlugins = true;
     public const bool InstallUserRules = true;
     public const bool ConfigureTerminalAndPwshProfile = true;
