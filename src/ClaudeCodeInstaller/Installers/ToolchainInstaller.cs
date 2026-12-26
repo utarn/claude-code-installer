@@ -26,12 +26,16 @@ public sealed class ToolchainInstaller
     private readonly WingetHelper _wingetHelper;
     private readonly string _rootPath;
     private readonly bool _allowSystemWrites;
+    private readonly Func<string, bool> _fileExists;
+    private readonly Func<string, bool> _directoryExists;
 
     public ToolchainInstaller(
         IProcessRunner processRunner,
         HttpClient? httpClient = null,
         string? rootPath = null,
-        bool allowSystemWrites = true)
+        bool allowSystemWrites = true,
+        Func<string, bool>? fileExists = null,
+        Func<string, bool>? directoryExists = null)
     {
         ArgumentNullException.ThrowIfNull(processRunner);
         _runner = processRunner;
@@ -39,6 +43,8 @@ public sealed class ToolchainInstaller
         _wingetHelper = new WingetHelper(processRunner);
         _rootPath = string.IsNullOrWhiteSpace(rootPath) ? DefaultRootPath : rootPath.Trim();
         _allowSystemWrites = allowSystemWrites;
+        _fileExists = fileExists ?? File.Exists;
+        _directoryExists = directoryExists ?? Directory.Exists;
     }
 
     public string RootPath => _rootPath;
@@ -1307,7 +1313,7 @@ public sealed class ToolchainInstaller
 
     private bool IsPresent(string? command, string[]? paths, string? checkFile)
     {
-        if (!string.IsNullOrWhiteSpace(checkFile) && File.Exists(ExpandEnvironment(checkFile)))
+        if (!string.IsNullOrWhiteSpace(checkFile) && _fileExists(ExpandEnvironment(checkFile)))
         {
             return true;
         }
@@ -1321,7 +1327,7 @@ public sealed class ToolchainInstaller
             foreach (string path in paths)
             {
                 string expanded = ExpandEnvironment(path);
-                if (File.Exists(expanded) || Directory.Exists(expanded)) return true;
+                if (_fileExists(expanded) || _directoryExists(expanded)) return true;
             }
         }
         return false;

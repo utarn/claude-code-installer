@@ -35,10 +35,10 @@ param(
     [switch]$ResetKey,
     [string]$AnthropicBaseUrl = 'https://openrouter.ai/api',
     [string]$PrimaryModel = 'sonnet',
-    [string]$OpusModel = 'deepseek/deepseek-v4.1-flash-1214',
-    [string]$SonnetModel = 'deepseek/deepseek-v4.1-flash-1214',
-    [string]$HaikuModel = 'deepseek/deepseek-v4.1-flash-1214',
-    [string]$SubagentModel = 'deepseek/deepseek-v4.1-flash-1214',
+    [string]$OpusModel = 'deepseek/deepseek-v4.1-flash-1214:floor',
+    [string]$SonnetModel = 'deepseek/deepseek-v4.1-flash-1214:floor',
+    [string]$HaikuModel = 'deepseek/deepseek-v4.1-flash-1214:floor',
+    [string]$SubagentModel = 'deepseek/deepseek-v4.1-flash-1214:floor',
     [string]$PostgresVersion = '19.0',
     [string]$PgAdminVersion = '9.20'
 )
@@ -1231,7 +1231,7 @@ function Invoke-Block3 {
                     'utarn' = @{ source = @{ source = 'directory'; path = (Join-Path $Root 'plugins\marketplaces\utarn') }; autoUpdate = $false }
                     'firebase' = @{ source = @{ source = 'directory'; path = (Join-Path $Root 'plugins\marketplaces\firebase') }; autoUpdate = $false }
                 }
-                modelSettings = @{ 'deepseek/deepseek-v4.1-flash-1214' = @{ effortLevel = 'high' } }
+                modelSettings = @{ 'deepseek/deepseek-v4.1-flash-1214:floor' = @{ effortLevel = 'high' } }
             }
             Ensure-Directory (Split-Path -Parent $settingsPath)
             $tmp = $settingsPath + '.tmp'

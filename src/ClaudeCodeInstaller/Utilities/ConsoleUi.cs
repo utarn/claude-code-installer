@@ -205,15 +205,28 @@ public static class ConsoleUi
     /// Escape (clear line), Ctrl+C cancellation, pasted text, Enter to retain <paramref name="existingToken"/>
     /// when non-empty, unattended mode, and <see cref="Console.IsInputRedirected"/> fallback.
     /// </summary>
-    public static string PromptApiKey(string? existingToken, bool unattended = false)
+    public static string PromptApiKey(string? existingToken, bool unattended = false) =>
+        PromptSecret("Anthropic Auth Token", existingToken, unattended, allowEmpty: false, allowEmptyHint: null);
+
+    /// <summary>
+    /// Prompts for any masked secret value (e.g. an OpenRouter API key) using the same editing keys
+    /// and terminal fallbacks as <see cref="PromptApiKey"/>.
+    /// </summary>
+    public static string PromptSecret(
+        string label,
+        string? existingToken,
+        bool unattended = false,
+        bool allowEmpty = false,
+        string? allowEmptyHint = null)
     {
         EnsureInitialized();
+        ArgumentException.ThrowIfNullOrWhiteSpace(label);
 
         string existing = existingToken?.Trim() ?? string.Empty;
 
         if (unattended)
         {
-            if (string.IsNullOrEmpty(existing))
+            if (string.IsNullOrEmpty(existing) && !allowEmpty)
             {
                 WriteWarning("No API token provided in unattended mode.");
             }
@@ -222,7 +235,7 @@ public static class ConsoleUi
 
         if (Console.IsInputRedirected)
         {
-            WriteApiKeyPromptLabel(existing);
+            WriteSecretPromptLabel(label, existing, allowEmpty, allowEmptyHint);
             string? redirectedLine = Console.ReadLine();
             Console.WriteLine();
 
@@ -256,7 +269,7 @@ public static class ConsoleUi
             while (true)
             {
                 buffer.Clear();
-                WriteApiKeyPromptLabel(existing);
+                WriteSecretPromptLabel(label, existing, allowEmpty, allowEmptyHint);
 
                 while (true)
                 {
@@ -266,7 +279,7 @@ public static class ConsoleUi
                     if ((keyInfo.Modifiers & ConsoleModifiers.Control) != 0 && keyInfo.Key == ConsoleKey.C)
                     {
                         Console.WriteLine();
-                        throw new OperationCanceledException("API key prompt cancelled by user (Ctrl+C).");
+                        throw new OperationCanceledException($"{label} prompt cancelled by user (Ctrl+C).");
                     }
 
                     // Enter submits or retains non-empty existingToken
@@ -284,7 +297,12 @@ public static class ConsoleUi
                             return existing;
                         }
 
-                        WriteWarning("API token cannot be empty. Enter your token or press Ctrl+C to cancel.");
+                        if (allowEmpty)
+                        {
+                            return string.Empty;
+                        }
+
+                        WriteWarning($"{label} cannot be empty. Enter your token or press Ctrl+C to cancel.");
                         break;
                     }
 
@@ -372,15 +390,19 @@ public static class ConsoleUi
         }
     }
 
-    private static void WriteApiKeyPromptLabel(string existing)
+    private static void WriteSecretPromptLabel(string label, string existing, bool allowEmpty, string? allowEmptyHint)
     {
         if (!string.IsNullOrEmpty(existing))
         {
-            Console.Write($"  {Style("?", AnsiBrightCyan)} Enter Anthropic Auth Token [{MaskSecret(existing)}, Enter to keep]: ");
+            Console.Write($"  {Style("?", AnsiBrightCyan)} Enter {label} [{MaskSecret(existing)}, Enter to keep]: ");
+        }
+        else if (allowEmpty && !string.IsNullOrWhiteSpace(allowEmptyHint))
+        {
+            Console.Write($"  {Style("?", AnsiBrightCyan)} Enter {label} ({allowEmptyHint}): ");
         }
         else
         {
-            Console.Write($"  {Style("?", AnsiBrightCyan)} Enter Anthropic Auth Token: ");
+            Console.Write($"  {Style("?", AnsiBrightCyan)} Enter {label}: ");
         }
     }
 

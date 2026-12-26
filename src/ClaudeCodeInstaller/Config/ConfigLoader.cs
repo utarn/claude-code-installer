@@ -123,6 +123,8 @@ public static class ConfigLoader
         sb.AppendLine($"""    <add key="AnthropicBaseUrl" value="{EscAttr(DefaultValues.AnthropicBaseUrl)}" />""");
         sb.AppendLine($"""    <add key="AnthropicAuthToken" value="{EscAttr(DefaultValues.AnthropicAuthToken)}" />""");
         sb.AppendLine($"""    <add key="ApiTimeoutMs" value="{DefaultValues.ApiTimeoutMs.ToString(CultureInfo.InvariantCulture)}" />""");
+        sb.AppendLine($"""    <add key="OpenRouterBaseUrl" value="{EscAttr(DefaultValues.OpenRouterBaseUrl)}" />""");
+        sb.AppendLine($"""    <add key="OpenRouterApiKey" value="{EscAttr(DefaultValues.OpenRouterApiKey)}" />""");
         sb.AppendLine();
         sb.AppendLine("    <!-- 2. Model Routing & Context Window Settings -->");
         sb.AppendLine($"""    <add key="DefaultOpusModel" value="{EscAttr(DefaultValues.DefaultOpusModel)}" />""");
@@ -168,6 +170,9 @@ public static class ConfigLoader
         sb.AppendLine($"""    <add key="WslDistroName" value="{EscAttr(DefaultValues.WslDistroName)}" />""");
         sb.AppendLine($"""    <add key="InstallClaudeCode" value="{BoolStr(DefaultValues.InstallClaudeCode)}" />""");
         sb.AppendLine($"""    <add key="InstallExtendedToolchain" value="{BoolStr(DefaultValues.InstallExtendedToolchain)}" />""");
+        sb.AppendLine($"""    <add key="InstallDeepSeekHarness" value="{BoolStr(DefaultValues.InstallDeepSeekHarness)}" />""");
+        sb.AppendLine($"""    <add key="DeepSeekHarnessPackage" value="{EscAttr(DefaultValues.DeepSeekHarnessPackage)}" />""");
+        sb.AppendLine($"""    <add key="DeepSeekHarnessProfile" value="{EscAttr(DefaultValues.DeepSeekHarnessProfile)}" />""");
         sb.AppendLine($"""    <add key="InstallAntigravityCli" value="{BoolStr(DefaultValues.InstallAntigravityCli)}" />""");
         sb.AppendLine($"""    <add key="InstallShellCustomization" value="{BoolStr(DefaultValues.InstallShellCustomization)}" />""");
         sb.AppendLine($"""    <add key="InstallAndUpdatePlugins" value="{BoolStr(DefaultValues.InstallAndUpdatePlugins)}" />""");
@@ -199,12 +204,16 @@ public static class ConfigLoader
           --config <path>            Path to a custom .exe.config XML file
           --api-key <key>            Override AnthropicAuthToken
           --base-url <url>           Override AnthropicBaseUrl
+          --openrouter-api-key <key> Override OpenRouterApiKey (used by DeepSeek Harness)
+          --openrouter-base-url <u>  Override OpenRouterBaseUrl (used by DeepSeek Harness)
           --opus-model <model>       Override DefaultOpusModel
           --sonnet-model <model>     Override DefaultSonnetModel
           --haiku-model <model>      Override DefaultHaikuModel
           --subagent-model <model>   Override SubagentModel
           --skip-prereqs             Skip developer tools & CLI checks (Git, PS7, WT, VS Code, Node, gh, glab, bdata)
           --skip-extended-tools      Skip language toolchains, npm/Python packages, LSP runtimes, PostgreSQL, pgAdmin
+          --skip-deepseek-harness    Skip installing/configuring DeepSeek Harness (dsh) and OpenRouter
+          --only-deepseek-harness    Install/configure DeepSeek Harness (dsh) only, then exit
           --skip-antigravity         Skip installing Antigravity CLI (agy) and syncing Claude skills/plugins
           --skip-shell-customization Skip Cascadia Code Nerd Font, Oh My Posh M365Princess theme, and profile setup
           --install-wsl              Enable WSL 2 and Ubuntu WSL installation/check
@@ -405,6 +414,11 @@ public static class ConfigLoader
         }
 
         config.ApiTimeoutMs = GetPositiveInt(settings, nameof(config.ApiTimeoutMs), DefaultValues.ApiTimeoutMs, warnings);
+        config.OpenRouterBaseUrl = GetNonEmptyString(settings, nameof(config.OpenRouterBaseUrl), DefaultValues.OpenRouterBaseUrl);
+        if (settings.TryGetValue(nameof(config.OpenRouterApiKey), out string? rawOpenRouterKey))
+        {
+            config.OpenRouterApiKey = rawOpenRouterKey.Trim();
+        }
 
         config.DefaultOpusModel = GetNonEmptyString(settings, nameof(config.DefaultOpusModel), DefaultValues.DefaultOpusModel);
         config.DefaultSonnetModel = GetNonEmptyString(settings, nameof(config.DefaultSonnetModel), DefaultValues.DefaultSonnetModel);
@@ -482,6 +496,9 @@ public static class ConfigLoader
         config.WslDistroName = GetNonEmptyString(settings, nameof(config.WslDistroName), DefaultValues.WslDistroName);
         config.InstallClaudeCode = GetBool(settings, nameof(config.InstallClaudeCode), DefaultValues.InstallClaudeCode, warnings);
         config.InstallExtendedToolchain = GetBool(settings, nameof(config.InstallExtendedToolchain), DefaultValues.InstallExtendedToolchain, warnings);
+        config.InstallDeepSeekHarness = GetBool(settings, nameof(config.InstallDeepSeekHarness), DefaultValues.InstallDeepSeekHarness, warnings);
+        config.DeepSeekHarnessPackage = GetNonEmptyString(settings, nameof(config.DeepSeekHarnessPackage), DefaultValues.DeepSeekHarnessPackage);
+        config.DeepSeekHarnessProfile = GetNonEmptyString(settings, nameof(config.DeepSeekHarnessProfile), DefaultValues.DeepSeekHarnessProfile);
         config.InstallAntigravityCli = GetBool(settings, nameof(config.InstallAntigravityCli), DefaultValues.InstallAntigravityCli, warnings);
         config.InstallShellCustomization = GetBool(settings, nameof(config.InstallShellCustomization), DefaultValues.InstallShellCustomization, warnings);
         config.InstallAndUpdatePlugins = GetBool(settings, nameof(config.InstallAndUpdatePlugins), DefaultValues.InstallAndUpdatePlugins, warnings);
@@ -606,6 +623,21 @@ public static class ConfigLoader
                     }
                     break;
 
+                case "--openrouter-api-key":
+                    if (TryReadOptionValue(option, inlineValue, args, ref i, warnings, out string openRouterKey))
+                    {
+                        config.OpenRouterApiKey = openRouterKey.Trim();
+                    }
+                    break;
+
+                case "--openrouter-base-url":
+                    if (TryReadOptionValue(option, inlineValue, args, ref i, warnings, out string openRouterBaseUrl) &&
+                        !string.IsNullOrWhiteSpace(openRouterBaseUrl))
+                    {
+                        config.OpenRouterBaseUrl = openRouterBaseUrl.Trim();
+                    }
+                    break;
+
                 case "--opus-model":
                     if (TryReadOptionValue(option, inlineValue, args, ref i, warnings, out string opusModel) &&
                         !string.IsNullOrWhiteSpace(opusModel))
@@ -644,6 +676,14 @@ public static class ConfigLoader
 
                 case "--skip-extended-tools":
                     config.InstallExtendedToolchain = false;
+                    break;
+
+                case "--skip-deepseek-harness":
+                    config.InstallDeepSeekHarness = false;
+                    break;
+
+                case "--only-deepseek-harness":
+                    config.OnlyDeepSeekHarness = true;
                     break;
 
                 case "--skip-antigravity":

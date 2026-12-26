@@ -1,6 +1,6 @@
 # Claude Code Auto-Installer (`ClaudeCodeInstaller.exe`)
 
-ตัวติดตั้งและตั้งค่าระบบแบบไฟล์เดียว (self-contained) สำหรับ Windows x64 สำหรับ **Claude Code** และชุดเครื่องมือสำหรับนักพัฒนาครบชุด สร้างด้วย .NET 10 (`net10.0-windows`)
+ตัวติดตั้งและตั้งค่าระบบแบบไฟล์เดียว (self-contained) สำหรับ Windows x64 สำหรับ **Claude Code**, **DeepSeek Harness (`dsh`)** และชุดเครื่องมือสำหรับนักพัฒนาครบชุด สร้างด้วย .NET 10 (`net10.0-windows`)
 
 > ดูคู่มือเริ่มต้นฉบับภาษาไทยแบบเป็นขั้นตอนได้ที่ [GUIDE.md](GUIDE.md)
 
@@ -8,7 +8,7 @@
 
 ## สิ่งที่ `ClaudeCodeInstaller.exe` ติดตั้งและตั้งค่า
 
-การรัน `ClaudeCodeInstaller.exe` จะทำงานเป็นลำดับ 5 ขั้นตอนแบบ idempotent (รันซ้ำได้โดยไม่เกิดผลซ้ำ):
+การรัน `ClaudeCodeInstaller.exe` จะทำงานเป็นลำดับ 6 ขั้นตอนแบบ idempotent (รันซ้ำได้โดยไม่เกิดผลซ้ำ):
 
 1. **API Key และข้อมูลรับรอง**
    - หา `ANTHROPIC_AUTH_TOKEN` จาก `--api-key`, ไฟล์ `<executable>.exe.config` (`AnthropicAuthToken`), ไฟล์ `~/.claude/settings.json` ที่มีอยู่เดิม, หรือถามแบบซ่อนข้อความบนคอนโซล (จะข้ามอัตโนมัติเมื่อกำหนด `--unattended`)
@@ -35,6 +35,16 @@
      - `~/.claude/skills/find-docs/SKILL.md` (สกิล `find-docs` ที่ขับเคลื่อนด้วย `npx ctx7@latest`)
 5. **Plugin Marketplaces, `utarn-skills@utarn` และปลั๊กอิน Claude Code ทางการ**
    - ลงทะเบียน GitHub marketplace ที่กำหนดไว้ (`utarn/engineer-skills`, `handgemacht-ai/done`), รัน `claude plugin marketplace update`, ติดตั้งหรืออัปเดต `utarn-skills@utarn` ก่อน ตามด้วยปลั๊กอินทางการและจากบุคคลที่สามทั้งหมดที่กำหนดไว้ (รวมถึง `brightdata-plugin@claude-plugins-official`) ใน scope `user` และปิดปลั๊กอินที่ไม่ต้องการตามรายการใน `DisabledPlugins`
+6. **DeepSeek Harness (`dsh`), OpenRouter API Key, Skills และ Language Servers**
+   - ตรวจสอบ Node.js ตามข้อกำหนดของ `@deepseek-ai/dsh` (`^24.22.3 || >=26.13.1`) และติดตั้ง/อัปเดต CLI `dsh` แบบ global ผ่าน `npm install -g @deepseek-ai/dsh@latest`
+   - **ถาม OpenRouter API key แบบซ่อนข้อความบนคอนโซล** (หรือใช้ `--openrouter-api-key`, `OpenRouterApiKey` ใน `.exe.config`, หรือใช้ key เดิมที่มีอยู่แล้ว) จากนั้นบันทึกเป็น `refs.OPENROUTER_API_KEY` ใน `%USERPROFILE%\.dsh\.credentials.yaml`
+   - เขียน/merge โปรไฟล์ `%USERPROFILE%\.dsh\profiles\web\cordis.patch.yml` แบบไม่ทำลายข้อมูลเดิม (สำรองไฟล์เดิมไว้ใน `%USERPROFILE%\.dsh\backups\`):
+     - เพิ่ม provider `openrouter` (`@deepseek-ai/dsh-llm-pi-ai/provider`) ที่ใช้ `apiKeyEnv: OPENROUTER_API_KEY`, `baseURL` (ค่าเริ่มต้น `https://openrouter.ai/api/v1`) และโมเดลจากคอนฟิก (ค่าเริ่มต้น `deepseek/deepseek-v4.1-flash-1214:floor`)
+     - ตั้ง `agent-default-model` เป็น `openrouter` / `deepseek/deepseek-v4.1-flash-1214:floor`
+     - ตรวจหา language server ที่ติดตั้งอยู่ (`typescript-language-server`, `pyright-langserver`, `clangd`, `rust-analyzer`, `csharp-ls`, `gopls`, `lua-language-server`), ติดตั้งแพ็กเกจ `@deepseek-ai/dsh-lsp`, `@deepseek-ai/dsh-lsp-stdio`, `@deepseek-ai/dsh-tool-lsp` เวอร์ชันเดียวกับ `dsh` ผ่าน `dsh plugin --profile web add ...` และเพิ่มรายการ `lsp` / `lsp-stdio` / `tool-lsp` (บล็อก managed จะอัปเดตเมื่อรันซ้ำ)
+   - mirror **skills และ rules ของ Claude Code** (`~/.claude/skills`, skills ใต้ `~/.claude/plugins`, และ `~/.claude/rules/*.md`) ไปที่ `%USERPROFILE%\.dsh\skills` (รูปแบบ `SKILL.md` / `<name>.md` ที่มี YAML frontmatter `name` และ `description`) โดยไม่เขียนทับ skill ที่ผู้ใช้มีอยู่เดิม และบันทึกรายการที่สร้างไว้ใน `%USERPROFILE%\.dsh\claude-code-installer-sync.json`
+   - แสดงเส้นทางไฟล์ให้แก้ไขด้วยตนเองท้ายขั้นตอน: `%USERPROFILE%\.dsh\profiles\web\cordis.patch.yml` (แก้ `providers.openrouter` / `models`), `%USERPROFILE%\.dsh\.credentials.yaml` (แก้ `refs.OPENROUTER_API_KEY`) และเปิดใช้งานด้วย `dsh web`
+   - `--uninstall` จะลบเฉพาะ skill ที่ตัวติดตั้ง mirror ไว้, บล็อก LSP ที่ managed และแพ็กเกจ `dsh` ที่ตัวติดตั้งเป็นผู้ติดตั้ง (ไม่ลบ provider/credentials ของผู้ใช้)
 
 ---
 
@@ -75,15 +85,17 @@ ClaudeCodeInstaller.exe.config
 | `AnthropicBaseUrl` | `string` | `https://openrouter.ai/api` | Base URL ที่เขียนลง `env.ANTHROPIC_BASE_URL` ใน `~/.claude/settings.json` |
 | `AnthropicAuthToken` | `string` | `""` | API auth token (`env.ANTHROPIC_AUTH_TOKEN`) เว้นว่าง `""` เพื่อถามแบบโต้ตอบหรือใช้ token เดิมที่มีอยู่ |
 | `ApiTimeoutMs` | `int` | `3000000` | เวลาหมดอายุของคำขอเป็นมิลลิวินาที (`env.API_TIMEOUT_MS`, `3000000` = 50 นาที) |
+| `OpenRouterBaseUrl` | `string` | `https://openrouter.ai/api/v1` | Base URL ของ provider `openrouter` ที่เขียนลง `cordis.patch.yml` ของ DeepSeek Harness |
+| `OpenRouterApiKey` | `string` | `""` | API key ของ OpenRouter สำหรับ DeepSeek Harness (เว้นว่างเพื่อถามแบบโต้ตอบ; บันทึกลง `.credentials.yaml` เป็น `refs.OPENROUTER_API_KEY`) |
 
 ### 2. การกำหนดเส้นทางโมเดลและการตั้งค่าหน้าต่าง context
 
 | คีย์ | ชนิด | ค่าเริ่มต้น | คำอธิบาย |
 | --- | --- | --- | --- |
 | `DefaultOpusModel` | `string` | `thinkingmachines/inkling-2-small:floor` | โมเดลที่แมปกับ `env.ANTHROPIC_DEFAULT_OPUS_MODEL` |
-| `DefaultSonnetModel` | `string` | `deepseek/deepseek-v4.1-flash-1214` | โมเดลที่แมปกับ `env.ANTHROPIC_DEFAULT_SONNET_MODEL` |
-| `DefaultHaikuModel` | `string` | `deepseek/deepseek-v4.1-flash-1214` | โมเดลที่แมปกับ `env.ANTHROPIC_DEFAULT_HAIKU_MODEL` |
-| `SubagentModel` | `string` | `deepseek/deepseek-v4.1-flash-1214` | โมเดลที่แมปกับ `env.CLAUDE_CODE_SUBAGENT_MODEL` |
+| `DefaultSonnetModel` | `string` | `deepseek/deepseek-v4.1-flash-1214:floor` | โมเดลที่แมปกับ `env.ANTHROPIC_DEFAULT_SONNET_MODEL` |
+| `DefaultHaikuModel` | `string` | `deepseek/deepseek-v4.1-flash-1214:floor` | โมเดลที่แมปกับ `env.ANTHROPIC_DEFAULT_HAIKU_MODEL` |
+| `SubagentModel` | `string` | `deepseek/deepseek-v4.1-flash-1214:floor` | โมเดลที่แมปกับ `env.CLAUDE_CODE_SUBAGENT_MODEL` |
 | `DisableUnknownModelWindowEnforcement` | `bool` | `true` | กำหนด `env.CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT` (`"true"`/`"false"`) |
 
 ### 3. การตั้งค่า Claude Code (`~/.claude/settings.json` และ `~/.claude.json`)
@@ -104,7 +116,7 @@ ClaudeCodeInstaller.exe.config
 | `Theme` | `string` | `dark` | ธีมสีของ Claude Code (`theme`) |
 | `AutoCompactEnabled` | `bool` | `true` | เปิดใช้การ compact context อัตโนมัติ (`autoCompactEnabled`) |
 | `DeniedPermissions` | `csv` | `EnterPlanMode,ExitPlanMode,DesignSync,NotebookEdit,SendMessage,PushNotification,RemoteTrigger,ReportFindings,ScheduleWakeup,AskUserQuestion,CronCreate,CronDelete,CronList` | ชื่อเครื่องมือคั่นด้วยจุลภาคที่เขียนลง `permissions.deny` |
-| `ModelSettingsJson` | `json` | `{"deepseek/deepseek-v4.1-flash-1214":{"effortLevel":"medium"},"glm-latest":{"effortLevel":"high"},"gemini-3.7-flash":{"effortLevel":"high"}}` | อ็อบเจกต์ JSON ที่ deep-merge ลง `modelSettings` |
+| `ModelSettingsJson` | `json` | `{"deepseek/deepseek-v4.1-flash-1214:floor":{"effortLevel":"medium"},"glm-latest":{"effortLevel":"high"},"gemini-3.7-flash":{"effortLevel":"high"}}` | อ็อบเจกต์ JSON ที่ deep-merge ลง `modelSettings` |
 
 ### 4. Plugin Marketplaces และปลั๊กอิน
 
@@ -132,6 +144,9 @@ ClaudeCodeInstaller.exe.config
 | `WslDistroName` | `string` | `Ubuntu` | ชื่อดิสโทร WSL ที่ส่งให้ `wsl --install -d <name> --no-launch` |
 | `InstallClaudeCode` | `bool` | `true` | ติดตั้งหรืออัปเดต Claude Code CLI แบบ native (`claude`) |
 | `InstallExtendedToolchain` | `bool` | `true` | ตรวจสอบและติดตั้ง extended toolchain จาก provisioning block ทั้งสี่ส่วน (Python/uv, Go, Rust, toolchain C/C++, แพ็กเกจ npm/Python, เครื่องมือ CLI/เอกสาร, Chrome/Playwright, LSP runtime, PostgreSQL, pgAdmin) คอมโพเนนต์ใดก็ตามที่มีอยู่แล้วจะถูกข้าม ไม่ว่าจะเป็นเวอร์ชันใด ส่วนที่ขาดจะได้ release stable ล่าสุด |
+| `InstallDeepSeekHarness` | `bool` | `true` | ติดตั้ง/อัปเดต DeepSeek Harness (`dsh`), ตั้งค่า OpenRouter provider/credentials, mirror Claude skills/rules และตั้งค่า LSP servers |
+| `DeepSeekHarnessPackage` | `string` | `@deepseek-ai/dsh` | แพ็กเกจ npm ที่ติดตั้งแบบ global สำหรับ CLI `dsh` |
+| `DeepSeekHarnessProfile` | `string` | `web` | ชื่อ profile ใต้ `$DSH_HOME/profiles/<name>` ที่เขียน `cordis.patch.yml` |
 | `InstallAntigravityCli` | `bool` | `true` | ติดตั้ง Google Antigravity CLI (`agy`) หากยังไม่มี, mirror สกิล/กฎ Claude Code ระดับ global ไปที่ `~/.gemini/config/` และรัน `agy plugin import claude --force` เพื่อนำเข้าปลั๊กอิน Claude Code ที่เปิดใช้อยู่ |
 | `InstallShellCustomization` | `bool` | `true` | ติดตั้ง Cascadia Code Nerd Font (CaskaydiaCove NF), ติดตั้ง Oh My Posh, ดาวน์โหลดธีม `M365Princess`, ตั้งค่าโปรไฟล์ทั้ง PowerShell 5.1 และ PowerShell 7 และตั้ง Nerd Font เป็นฟอนต์เริ่มต้นของ Windows Terminal สำหรับทั้งสองโปรไฟล์ |
 | `InstallAndUpdatePlugins` | `bool` | `true` | ลงทะเบียน/รีเฟรช plugin marketplace และติดตั้ง/อัปเดต/ปิดปลั๊กอินตามที่กำหนด |
@@ -156,12 +171,16 @@ ClaudeCodeInstaller.exe.config
 | `--config <path>` | โหลดการตั้งค่าจากไฟล์ XML `.exe.config` แบบกำหนดเส้นทางเอง |
 | `--api-key <key>` | แทนที่ `AnthropicAuthToken` สำหรับการรันครั้งนี้ |
 | `--base-url <url>` | แทนที่ `AnthropicBaseUrl` สำหรับการรันครั้งนี้ |
+| `--openrouter-api-key <key>` | แทนที่ `OpenRouterApiKey` สำหรับการรันครั้งนี้ (ใช้กับ DeepSeek Harness) |
+| `--openrouter-base-url <url>` | แทนที่ `OpenRouterBaseUrl` สำหรับการรันครั้งนี้ (ใช้กับ DeepSeek Harness) |
 | `--opus-model <model>` | แทนที่ `DefaultOpusModel` สำหรับการรันครั้งนี้ |
 | `--sonnet-model <model>` | แทนที่ `DefaultSonnetModel` สำหรับการรันครั้งนี้ |
 | `--haiku-model <model>` | แทนที่ `DefaultHaikuModel` สำหรับการรันครั้งนี้ |
 | `--subagent-model <model>` | แทนที่ `SubagentModel` สำหรับการรันครั้งนี้ |
 | `--skip-prereqs` | ข้ามการตรวจสอบเครื่องมือนักพัฒนาและ CLI (Git, PowerShell 7, Windows Terminal, VS Code, Node.js, `gh`, `glab`, `bdata`) |
 | `--skip-extended-tools` | ข้าม extended toolchain (toolchain ภาษา, แพ็กเกจ npm/Python, LSP runtime, PostgreSQL, pgAdmin) |
+| `--skip-deepseek-harness` | ข้ามการติดตั้ง/ตั้งค่า DeepSeek Harness (`dsh`) และ OpenRouter |
+| `--only-deepseek-harness` | ติดตั้ง/ตั้งค่าเฉพาะ DeepSeek Harness (`dsh`) แล้วออก |
 | `--skip-antigravity` | ข้ามการติดตั้ง/ซิงก์ Antigravity CLI (`agy`) |
 | `--uninstall` | ถอนการติดตั้งเฉพาะคอมโพเนนต์ที่บันทึกไว้ใน `install-state.json` (และรายการ Antigravity CLI ที่ตัวติดตั้งนี้ติดตั้ง) |
 | `--only-extended <match>` | ติดตั้งหรือแสดงตัวอย่างเครื่องมือ extended หนึ่งรายการที่ตรงกันซึ่งใช้ winget แล้วออก |
@@ -188,6 +207,15 @@ ClaudeCodeInstaller.exe.config
 
 # การติดตั้งแบบเงียบพร้อมระบุ API key และโมเดล Opus ที่กำหนดเอง
 .\ClaudeCodeInstaller.exe --api-key "<YOUR_API_KEY>" --opus-model "thinkingmachines/inkling-2-small:floor" --unattended
+
+# ติดตั้ง/ตั้งค่าเฉพาะ DeepSeek Harness พร้อม OpenRouter API key
+.\ClaudeCodeInstaller.exe --only-deepseek-harness --openrouter-api-key "sk-or-..."
+
+# แก้ไขการตั้งค่า DeepSeek Harness ด้วยตนเองได้ที่
+#   %USERPROFILE%\.dsh\profiles\web\cordis.patch.yml   (providers.openrouter / models)
+#   %USERPROFILE%\.dsh\.credentials.yaml               (refs.OPENROUTER_API_KEY)
+#   %USERPROFILE%\.dsh\skills\                         (skills ที่ mirror จาก Claude Code)
+# แล้วเปิด Web UI ด้วย: dsh web
 
 # อัปเดต Claude Code, marketplace, ปลั๊กอิน และการตั้งค่าผู้ใช้เท่านั้น
 .\ClaudeCodeInstaller.exe --update-only

@@ -57,14 +57,13 @@ jobs:
           Write-Host ".NET 10 SDK:"
           $sdk
 
-      - name: Build, test, and publish unsigned installer
+      - name: Build, test, sign, and publish installer
         shell: pwsh
         run: |
           ./build-and-sign.ps1 `
             -Configuration Release `
             -Runtime win-x64 `
-            -Version "${{ steps.meta.outputs.version }}" `
-            -SkipSign
+            -Version "${{ steps.meta.outputs.version }}"
 
       - name: Stage release assets and generate SHA256SUMS.txt
         id: stage
@@ -86,7 +85,7 @@ jobs:
               }
           }
 
-          # Verify stamped version (signing is intentionally skipped for now)
+          # Verify stamped version
           $helpOutput = (& $exePath --help | Out-String)
           if ($LASTEXITCODE -ne 0 -or $helpOutput -notmatch [regex]::Escape("v$version")) {
               throw "Published executable '--help' did not report expected version 'v$version'. Output:`n$helpOutput"

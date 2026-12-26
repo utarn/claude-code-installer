@@ -1,6 +1,7 @@
 using System.Globalization;
 using ClaudeCodeInstaller.Claude;
 using ClaudeCodeInstaller.Config;
+using ClaudeCodeInstaller.DeepSeek;
 using ClaudeCodeInstaller.Installers;
 using ClaudeCodeInstaller.Utilities;
 
@@ -93,6 +94,11 @@ internal static class Program
                     .UninstallAsync(config, externalCancellationToken)
                     .ConfigureAwait(false));
 
+                var uninstallDeepSeek = new DeepSeekHarnessService(runner, userProfilePath, allowSystemWrites: !isIsolatedTestRun);
+                uninstallResults.Add(await uninstallDeepSeek
+                    .UninstallAsync(config, externalCancellationToken)
+                    .ConfigureAwait(false));
+
                 WriteToolchainCommandSummary("Uninstall", config.DryRun, uninstallResults);
                 PauseOnExitIfAppropriate(config, isIsolatedTestRun);
                 return uninstallResults.Any(static r => r.Status == InstallStatus.Failed) ? ExitError : ExitSuccess;
@@ -107,6 +113,17 @@ internal static class Program
                 WriteToolchainCommandSummary("Single component", config.DryRun, singleResults);
                 PauseOnExitIfAppropriate(config, isIsolatedTestRun);
                 return singleResults.Any(static r => r.Status == InstallStatus.Failed) ? ExitError : ExitSuccess;
+            }
+
+            if (config.OnlyDeepSeekHarness)
+            {
+                var deepSeekOnly = new DeepSeekHarnessService(runner, userProfilePath, allowSystemWrites: !isIsolatedTestRun);
+                InstallStepResult deepSeekOnlyResult = await deepSeekOnly
+                    .InstallAndConfigureAsync(config, fallbackApiKey: null, externalCancellationToken)
+                    .ConfigureAwait(false);
+                WriteToolchainCommandSummary("DeepSeek Harness", config.DryRun, [deepSeekOnlyResult]);
+                PauseOnExitIfAppropriate(config, isIsolatedTestRun);
+                return deepSeekOnlyResult.Status == InstallStatus.Failed ? ExitError : ExitSuccess;
             }
 
             if (config.OnlyAntigravity)
@@ -139,16 +156,16 @@ internal static class Program
             var runWarnings = new List<string>();
             var summarySteps = new List<InstallStepResult>(8);
 
-            // Step 1/5 — API Key & Credentials
+            // Step 1/6 — API Key & Credentials
             externalCancellationToken.ThrowIfCancellationRequested();
-            ConsoleUi.WriteStep(1, 5, "API Key & Credentials");
+            ConsoleUi.WriteStep(1, 6, "API Key & Credentials");
             var settingsManager = new ClaudeSettingsManager(userProfilePath);
             string apiKey = settingsManager.ResolveApiKey(config);
             summarySteps.Add(BuildApiKeyStepResult(config, apiKey, runWarnings));
 
-            // Step 2/5 — Windows Developer Tools, CLIs & Optional WSL
+            // Step 2/6 — Windows Developer Tools, CLIs & Optional WSL
             externalCancellationToken.ThrowIfCancellationRequested();
-            ConsoleUi.WriteStep(2, 5, "Windows Developer Tools, CLIs & Optional WSL");
+            ConsoleUi.WriteStep(2, 6, "Windows Developer Tools, CLIs & Optional WSL");
             var softwareInstaller = new SoftwareInstallerService(runner, httpClient, localAppDataDirectory: localAppDataPath);
             IReadOnlyList<InstallStepResult> prereqResults = await softwareInstaller
                 .InstallPrerequisitesAsync(config, externalCancellationToken)
@@ -223,9 +240,9 @@ internal static class Program
                 }
             }
 
-            // Step 3/5 — Claude Code CLI (claude)
+            // Step 3/6 — Claude Code CLI (claude)
             externalCancellationToken.ThrowIfCancellationRequested();
-            ConsoleUi.WriteStep(3, 5, "Claude Code CLI (claude)");
+            ConsoleUi.WriteStep(3, 6, "Claude Code CLI (claude)");
             var claudeInstaller = new ClaudeCliInstaller(runner, userProfilePath);
             InstallStepResult claudeCliResult = await claudeInstaller
                 .InstallOrUpdateClaudeAsync(config, externalCancellationToken)
@@ -233,16 +250,16 @@ internal static class Program
 
             summarySteps.Add(claudeCliResult);
 
-            // Step 4/5 — Claude settings.json, Onboarding & Rules
+            // Step 4/6 — Claude settings.json, Onboarding & Rules
             externalCancellationToken.ThrowIfCancellationRequested();
-            ConsoleUi.WriteStep(4, 5, "Claude settings.json, Onboarding & Rules");
+            ConsoleUi.WriteStep(4, 6, "Claude settings.json, Onboarding & Rules");
             ClaudeSettingsApplyResult settingsResult = settingsManager.ApplySettingsAndRules(config, apiKey);
             runWarnings.AddRange(settingsResult.Warnings);
             summarySteps.Add(BuildSettingsStepResult(config, settingsResult));
 
-            // Step 5/5 — utarn Skills & Claude Code Plugins
+            // Step 5/6 — utarn Skills & Claude Code Plugins
             externalCancellationToken.ThrowIfCancellationRequested();
-            ConsoleUi.WriteStep(5, 5, "utarn Skills & Claude Code Plugins");
+            ConsoleUi.WriteStep(5, 6, "utarn Skills & Claude Code Plugins");
             var pluginManager = new PluginAndSkillsManager(runner, userProfilePath);
             string? claudeExecutablePath = claudeInstaller.ResolveClaudeExecutablePath();
             PluginSyncSummary pluginSummary = await pluginManager
@@ -251,6 +268,19 @@ internal static class Program
 
             runWarnings.AddRange(pluginSummary.Warnings);
             summarySteps.Add(BuildPluginStepResult(config, pluginSummary, claudeExecutablePath));
+
+            // Step 6/6 — DeepSeek Harness (dsh), OpenRouter & mirrored skills/LSP
+            externalCancellationToken.ThrowIfCancellationRequested();
+            ConsoleUi.WriteStep(6, 6, "DeepSeek Harness (dsh) & OpenRouter");
+            var deepSeekService = new DeepSeekHarnessService(runner, userProfilePath, allowSystemWrites: !isIsolatedTestRun);
+            InstallStepResult deepSeekResult = await deepSeekService
+                .InstallAndConfigureAsync(config, apiKey, externalCancellationToken)
+                .ConfigureAwait(false);
+            summarySteps.Add(deepSeekResult);
+            if (deepSeekResult.Status == InstallStatus.Failed)
+            {
+                runWarnings.Add($"{deepSeekResult.ComponentName}: {deepSeekResult.Message}");
+            }
 
             if (!isIsolatedTestRun && config.InstallAntigravityCli)
             {
@@ -316,6 +346,7 @@ internal static class Program
         }
 
         ConsoleUi.WriteKeyValue("Base URL", config.AnthropicBaseUrl);
+        ConsoleUi.WriteKeyValue("OpenRouter URL", config.OpenRouterBaseUrl);
         ConsoleUi.WriteKeyValue("Primary Model", config.PrimaryModel);
         ConsoleUi.WriteKeyValue("Opus Model", config.DefaultOpusModel);
         ConsoleUi.WriteKeyValue("Sonnet Model", config.DefaultSonnetModel);
@@ -355,6 +386,16 @@ internal static class Program
         if (config.OnlyAntigravity)
         {
             activeFlags.Add("ONLY ANTIGRAVITY");
+        }
+
+        if (config.OnlyDeepSeekHarness)
+        {
+            activeFlags.Add("ONLY DEEPSEEK HARNESS");
+        }
+
+        if (!config.InstallDeepSeekHarness)
+        {
+            activeFlags.Add("SKIP DEEPSEEK HARNESS");
         }
 
         if (config.OnlyShellCustomization)
@@ -591,6 +632,16 @@ internal static class Program
         ConsoleUi.WriteKeyValue("claude", "Start an interactive Claude Code session", keyWidth: 12);
         ConsoleUi.WriteKeyValue("ccc", "Run 'claude --dangerously-skip-permissions'", keyWidth: 12);
         ConsoleUi.WriteKeyValue("cccc", "Continue last session ('claude --dangerously-skip-permissions --continue')", keyWidth: 12);
+        InstallStepResult? dshStep = steps.FirstOrDefault(static s => s.ComponentName == DeepSeekHarnessService.ComponentName);
+        if (dshStep is not null && dshStep.Status is InstallStatus.Installed or InstallStatus.Updated or InstallStatus.AlreadyInstalled)
+        {
+            ConsoleUi.WriteKeyValue("dsh web", "Start the DeepSeek Harness Web UI", keyWidth: 12);
+            if (!string.IsNullOrWhiteSpace(dshStep.VersionOrPath))
+            {
+                ConsoleUi.WriteKeyValue("dsh config", $"Edit OpenRouter settings in {dshStep.VersionOrPath}", keyWidth: 12);
+            }
+        }
+
         ConsoleUi.WriteKeyValue("gh / glab", "Authenticate GitHub ('gh auth login') or GitLab ('glab auth login')", keyWidth: 12);
         ConsoleUi.WriteKeyValue("bdata", "Authenticate Bright Data CLI ('bdata login')", keyWidth: 12);
         if (config.InstallWsl && config.InstallUbuntuWsl)

@@ -231,11 +231,28 @@ public sealed partial class ShellCustomizationService
         {
             using RegistryKey? key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows NT\CurrentVersion\Fonts");
             if (key is null) return false;
+            string fontsRoot = Path.GetFullPath(UserFontsDirectory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
             foreach (string valueName in key.GetValueNames())
             {
-                if (valueName.Contains("CaskaydiaCove", StringComparison.OrdinalIgnoreCase))
+                if (!valueName.Contains("CaskaydiaCove", StringComparison.OrdinalIgnoreCase))
                 {
-                    return true;
+                    continue;
+                }
+                if (key.GetValue(valueName) is not string registeredPath || string.IsNullOrWhiteSpace(registeredPath))
+                {
+                    continue;
+                }
+                try
+                {
+                    string fullPath = Path.GetFullPath(registeredPath);
+                    if (fullPath.StartsWith(fontsRoot, StringComparison.OrdinalIgnoreCase) && File.Exists(fullPath))
+                    {
+                        return true;
+                    }
+                }
+                catch
+                {
+                    // Ignore malformed registry paths.
                 }
             }
         }

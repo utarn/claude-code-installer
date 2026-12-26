@@ -15,6 +15,8 @@ public sealed class InstallerConfig
     public string AnthropicBaseUrl { get; set; } = DefaultValues.AnthropicBaseUrl;
     public string AnthropicAuthToken { get; set; } = DefaultValues.AnthropicAuthToken;
     public int ApiTimeoutMs { get; set; } = DefaultValues.ApiTimeoutMs;
+    public string OpenRouterBaseUrl { get; set; } = DefaultValues.OpenRouterBaseUrl;
+    public string OpenRouterApiKey { get; set; } = DefaultValues.OpenRouterApiKey;
 
     // 2. Model Routing & Context Window Settings
     public string DefaultOpusModel { get; set; } = DefaultValues.DefaultOpusModel;
@@ -60,6 +62,9 @@ public sealed class InstallerConfig
     public string BrightDataCliPackage { get; set; } = DefaultValues.BrightDataCliPackage;
     public bool InstallClaudeCode { get; set; } = DefaultValues.InstallClaudeCode;
     public bool InstallExtendedToolchain { get; set; } = DefaultValues.InstallExtendedToolchain;
+    public bool InstallDeepSeekHarness { get; set; } = DefaultValues.InstallDeepSeekHarness;
+    public string DeepSeekHarnessPackage { get; set; } = DefaultValues.DeepSeekHarnessPackage;
+    public string DeepSeekHarnessProfile { get; set; } = DefaultValues.DeepSeekHarnessProfile;
     public bool InstallAntigravityCli { get; set; } = DefaultValues.InstallAntigravityCli;
     public bool InstallShellCustomization { get; set; } = DefaultValues.InstallShellCustomization;
     public bool InstallAndUpdatePlugins { get; set; } = DefaultValues.InstallAndUpdatePlugins;
@@ -76,6 +81,7 @@ public sealed class InstallerConfig
     public bool Uninstall { get; set; }
     public string? OnlyExtendedTool { get; set; }
     public bool OnlyAntigravity { get; set; }
+    public bool OnlyDeepSeekHarness { get; set; }
     public bool OnlyShellCustomization { get; set; }
     public bool UpdateOnly { get; set; }
     public bool SkipPrereqs { get; set; }

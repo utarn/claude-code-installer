@@ -10,12 +10,14 @@ public static class DefaultValues
     public const string AnthropicBaseUrl = "https://openrouter.ai/api";
     public const string AnthropicAuthToken = "";
     public const int ApiTimeoutMs = 3_000_000;
+    public const string OpenRouterBaseUrl = "https://openrouter.ai/api/v1";
+    public const string OpenRouterApiKey = "";
 
     // 2. Model Routing & Context Window Settings
     public const string DefaultOpusModel = "thinkingmachines/inkling-2-small:floor";
-    public const string DefaultSonnetModel = "deepseek/deepseek-v4.1-flash-1214";
-    public const string DefaultHaikuModel = "deepseek/deepseek-v4.1-flash-1214";
-    public const string SubagentModel = "deepseek/deepseek-v4.1-flash-1214";
+    public const string DefaultSonnetModel = "deepseek/deepseek-v4.1-flash-1214:floor";
+    public const string DefaultHaikuModel = "deepseek/deepseek-v4.1-flash-1214:floor";
+    public const string SubagentModel = "deepseek/deepseek-v4.1-flash-1214:floor";
     public const bool DisableUnknownModelWindowEnforcement = true;
 
     // 3. Claude Code Preferences
@@ -37,7 +39,7 @@ public static class DefaultValues
         "EnterPlanMode,ExitPlanMode,DesignSync,NotebookEdit,SendMessage,PushNotification,RemoteTrigger,ReportFindings,ScheduleWakeup,AskUserQuestion,CronCreate,CronDelete,CronList";
 
     public const string ModelSettingsJson =
-        """{"deepseek/deepseek-v4.1-flash-1214":{"effortLevel":"medium"},"glm-latest":{"effortLevel":"high"},"gemini-3.7-flash":{"effortLevel":"high"}}""";
+        """{"deepseek/deepseek-v4.1-flash-1214:floor":{"effortLevel":"medium"},"glm-latest":{"effortLevel":"high"},"gemini-3.7-flash":{"effortLevel":"high"}}""";
 
     // 4. Plugin Marketplaces & Plugins
     public const string Marketplaces =
@@ -64,6 +66,9 @@ public static class DefaultValues
     public const string BrightDataCliPackage = "@brightdata/cli";
     public const bool InstallClaudeCode = true;
     public const bool InstallExtendedToolchain = true;
+    public const bool InstallDeepSeekHarness = true;
+    public const string DeepSeekHarnessPackage = "@deepseek-ai/dsh";
+    public const string DeepSeekHarnessProfile = "web";
     public const bool InstallAntigravityCli = true;
     public const bool InstallShellCustomization = true;
     public const bool InstallAndUpdatePlugins = true;

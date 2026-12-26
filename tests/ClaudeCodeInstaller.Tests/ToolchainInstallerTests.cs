@@ -58,7 +58,13 @@ public sealed class ToolchainInstallerTests
             .RegisterExecutable("pgAdmin4", @"C:\Program Files\pgAdmin 4\v9\runtime\pgAdmin4.exe");
 
         using var httpClient = new HttpClient(new StubHttpMessageHandler());
-        var installer = new ToolchainInstaller(runner, httpClient, rootPath: root, allowSystemWrites: false);
+        var installer = new ToolchainInstaller(
+            runner,
+            httpClient,
+            rootPath: root,
+            allowSystemWrites: false,
+            fileExists: _ => false,
+            directoryExists: _ => false);
 
         IReadOnlyList<InstallStepResult> results = await installer.InstallAllAsync(new InstallerConfig());
 

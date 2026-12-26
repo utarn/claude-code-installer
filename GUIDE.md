@@ -8,7 +8,7 @@
 - PowerShell 5.1 ขึ้นไป (แนะนำ PowerShell 7)
 - สิทธิ์ผู้ดูแลระบบ (Administrator) สำหรับการติดตั้งแบบ machine-wide
 - การเชื่อมต่ออินเทอร์เน็ต (ใช้ `winget`, `npm`, `pip` และ GitHub)
-- API key ของ Anthropic-compatible endpoint (ถามแบบโต้ตอบระหว่างติดตั้ง หรือส่งผ่าน `--api-key`)
+- API key ของ Anthropic-compatible endpoint และ (ถ้าใช้ DeepSeek Harness) OpenRouter API key (ถามแบบโต้ตอบระหว่างติดตั้ง หรือส่งผ่าน `--api-key` / `--openrouter-api-key`)
 - ตัวเลือก: ติดตั้ง `gh` (GitHub CLI) และรัน `gh auth login` หาก repository เป็นแบบ private
 
 > หมายเหตุ: ขณะนี้ repository `utarn/claude-code-installer` เป็น **private** ดังนั้นคำสั่งที่ดึงจาก GitHub แบบไม่ยืนยันตัวตนจะได้ HTTP 404 ให้ใช้คำสั่งเวอร์ชัน `gh` ด้านล่าง หรือทำให้ repository เป็น public ก่อน
@@ -74,6 +74,7 @@ $p="$env:TEMP\install-windows-toolchain.ps1"; irm https://raw.githubusercontent.
 3. **Claude Code CLI (`claude`)** — ติดตั้งหรืออัปเดตจากตัวติดตั้งทางการ
 4. **`~/.claude/settings.json`, onboarding และกฎผู้ใช้** — merge ค่าต่าง ๆ แบบไม่ทำลายข้อมูลเดิม พร้อมสำรองไฟล์ และสร้างกฎ `context7.md`, `gitlab-mr-waiting.md`, `web-search.md`, `model-routing.md` รวมถึงสกิล `find-docs`
 5. **Plugin Marketplaces และปลั๊กอิน** — ลงทะเบียน marketplace, ติดตั้ง/อัปเดตปลั๊กอินที่เปิดใช้ และปิดปลั๊กอินตาม `DisabledPlugins`
+6. **DeepSeek Harness (`dsh`) และ OpenRouter** — ติดตั้ง/อัปเดต `@deepseek-ai/dsh` ผ่าน npm, ถาม OpenRouter API key, บันทึกที่ `%USERPROFILE%\.dsh\.credentials.yaml`, ตั้งค่า provider `openrouter` + `agent-default-model` (ค่าเริ่มต้น `deepseek/deepseek-v4.1-flash-1214:floor`) และ language servers ใน `%USERPROFILE%\.dsh\profiles\web\cordis.patch.yml`, mirror skills/rules ของ Claude Code ไปที่ `%USERPROFILE%\.dsh\skills` แล้วพิมพ์ตำแหน่งไฟล์สำหรับแก้ไขด้วยตนเอง จากนั้นเปิดใช้งานด้วย `dsh web`
 
 รายละเอียดคีย์การตั้งค่าและอาร์กิวเมนต์ทั้งหมดดูได้ที่ [README.md](README.md)
 
@@ -103,6 +104,10 @@ $p="$env:TEMP\install-windows-toolchain.ps1"; irm https://raw.githubusercontent.
 | กฎผู้ใช้ | `%USERPROFILE%\.claude\rules\` |
 | สกิลค้นหาเอกสาร | `%USERPROFILE%\.claude\skills\find-docs\SKILL.md` |
 | สำเนาสำรอง | `%USERPROFILE%\.claude\backups\` |
+| DeepSeek Harness home (`DSH_HOME`) | `%USERPROFILE%\.dsh` |
+| ไฟล์ตั้งค่า DeepSeek Harness (`web` profile) | `%USERPROFILE%\.dsh\profiles\web\cordis.patch.yml` |
+| OpenRouter API key ของ DeepSeek Harness | `%USERPROFILE%\.dsh\.credentials.yaml` (`refs.OPENROUTER_API_KEY`) |
+| Skills ของ DeepSeek Harness (mirror จาก Claude Code) | `%USERPROFILE%\.dsh\skills\` |
 
 ---
 
@@ -126,6 +131,9 @@ $p="$env:TEMP\install-windows-toolchain.ps1"; irm https://raw.githubusercontent.
 
 # เปิดใช้ WSL 2 + Ubuntu WSL ระหว่างติดตั้ง
 .\ClaudeCodeInstaller.exe --install-wsl --wsl-distro Ubuntu
+
+# ติดตั้ง/ตั้งค่าเฉพาะ DeepSeek Harness (dsh) และ OpenRouter
+.\ClaudeCodeInstaller.exe --only-deepseek-harness --openrouter-api-key "sk-or-..."
 ```
 
 ---
@@ -138,6 +146,8 @@ $p="$env:TEMP\install-windows-toolchain.ps1"; irm https://raw.githubusercontent.
 | PowerShell ไม่ยอมรันสคริปต์ | รัน `Set-ExecutionPolicy -Scope Process Bypass` ก่อน |
 | `winget` ไม่มีหรือติดตั้งไม่สำเร็จ | ตัวติดตั้ง `ClaudeCodeInstaller.exe` จะ fallback ไปดาวน์โหลดตัวติดตั้งผ่าน HTTPS โดยตรงให้อัตโนมัติ |
 | ไม่มี `npm` ทำให้ติดตั้ง `bdata` ไม่ได้ | ติดตั้ง Node.js LTS ก่อน (หรือให้ตัวติดตั้งติดตั้งให้ในขั้นตอนที่ 2) แล้วรันซ้ำ |
+| DeepSeek Harness แจ้งว่า Node.js เวอร์ชันไม่รองรับ | ต้องใช้ Node.js `^24.22.3` หรือ `>=26.13.1` — อัปเกรด Node.js LTS หรือให้ตัวติดตั้งอัปเกรดผ่าน winget แล้วรันซ้ำ |
+| ต้องการแก้ไข OpenRouter provider/models ของ DeepSeek Harness ด้วยตนเอง | แก้ `%USERPROFILE%\.dsh\profiles\web\cordis.patch.yml` (บล็อก `openrouter-provider`) และคีย์ใน `%USERPROFILE%\.dsh\.credentials.yaml` (`refs.OPENROUTER_API_KEY`) |
 | ต้องการดูว่าจะทำอะไรบ้างก่อน | ใช้ `--dry-run` กับ `ClaudeCodeInstaller.exe` หรือ `-DryRun` กับ `install-windows-toolchain.ps1` |
 
 ---

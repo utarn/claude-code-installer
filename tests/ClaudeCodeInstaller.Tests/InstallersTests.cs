@@ -371,17 +371,40 @@ public sealed class InstallersTests
             .RegisterExecutable("wt", @"C:\FakeApps\wt.exe")
             .RegisterExecutable("code", @"C:\FakeApps\code.cmd")
             .RegisterExecutable("node", @"C:\Program Files\nodejs\node.exe")
+            .RegisterExecutable("npm", @"C:\Program Files\nodejs\npm.cmd")
             .RegisterExecutable("gh", @"C:\Program Files\GitHub CLI\gh.exe")
             .RegisterExecutable("glab", @"C:\FakeApps\glab.exe")
             .RegisterExecutable("bdata", @"C:\FakeApps\bdata.cmd")
             .RegisterExecutable("claude", fakeClaudeExe);
 
+        string fakeDsh = Path.Combine(temp.RootPath, "npm-bin", "dsh.cmd");
+        Directory.CreateDirectory(Path.GetDirectoryName(fakeDsh)!);
+        File.WriteAllText(fakeDsh, "stub");
+
         runner.When(
-            static c => c.Arguments.SequenceEqual(["update"]),
+            static c => c.FileName.EndsWith("claude.exe", StringComparison.OrdinalIgnoreCase) &&
+                        c.Arguments.SequenceEqual(["update"]),
             new ProcessResult(0, "Claude Code is already up to date.", string.Empty));
         runner.When(
-            static c => c.Arguments.SequenceEqual(["--version"]),
+            static c => c.FileName.EndsWith("claude.exe", StringComparison.OrdinalIgnoreCase) &&
+                        c.Arguments.SequenceEqual(["--version"]),
             new ProcessResult(0, "2.1.100 (Claude Code)", string.Empty));
+        runner.When(
+            static c => c.FileName.EndsWith("node.exe", StringComparison.OrdinalIgnoreCase) &&
+                        c.Arguments.SequenceEqual(["--version"]),
+            new ProcessResult(0, "v24.22.3", string.Empty));
+        runner.When(
+            static c => c.FileName.EndsWith("npm.cmd", StringComparison.OrdinalIgnoreCase) &&
+                        c.Arguments.Take(2).SequenceEqual(["install", "-g"]),
+            _ =>
+            {
+                runner.RegisterExecutable("dsh", fakeDsh);
+                return new ProcessResult(0, "added 1 package", string.Empty);
+            });
+        runner.When(
+            static c => c.FileName.EndsWith("dsh.cmd", StringComparison.OrdinalIgnoreCase) &&
+                        c.Arguments.SequenceEqual(["--version"]),
+            new ProcessResult(0, "0.3.0-rc.4", string.Empty));
         runner.When(
             static c => c.Arguments.SequenceEqual(["plugin", "marketplace", "list"]),
             new ProcessResult(0, string.Empty, string.Empty));
@@ -393,6 +416,7 @@ public sealed class InstallersTests
         [
             "--config", customConfigPath,
             "--api-key", "simulated-e2e-token-123456",
+            "--openrouter-api-key", "sk-or-e2e-key-123456789",
             "--unattended"
         ];
 
@@ -407,6 +431,12 @@ public sealed class InstallersTests
         Assert.True(File.Exists(Path.Combine(temp.UserProfilePath, ".claude", "settings.json")));
         Assert.True(File.Exists(Path.Combine(temp.UserProfilePath, ".claude.json")));
         Assert.True(File.Exists(Path.Combine(temp.DocumentsPath, "PowerShell", "Microsoft.PowerShell_profile.ps1")));
+        string dshPatch = Path.Combine(temp.UserProfilePath, ".dsh", "profiles", "web", "cordis.patch.yml");
+        Assert.True(File.Exists(dshPatch));
+        Assert.Contains("id: openrouter-provider", File.ReadAllText(dshPatch));
+        Assert.True(File.Exists(Path.Combine(temp.UserProfilePath, ".dsh", ".credentials.yaml")));
+        Assert.True(File.Exists(Path.Combine(temp.UserProfilePath, ".dsh", "skills", "find-docs", "SKILL.md")));
+        Assert.True(File.Exists(Path.Combine(temp.UserProfilePath, ".dsh", "skills", "web-search.md")));
     }
 
     [Fact]

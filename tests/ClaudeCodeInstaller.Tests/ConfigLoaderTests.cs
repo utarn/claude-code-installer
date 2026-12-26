@@ -22,11 +22,16 @@ public sealed class ConfigLoaderTests
         Assert.Equal("https://openrouter.ai/api", config.AnthropicBaseUrl);
         Assert.Equal(string.Empty, config.AnthropicAuthToken);
         Assert.Equal(3_000_000, config.ApiTimeoutMs);
+        Assert.Equal("https://openrouter.ai/api/v1", config.OpenRouterBaseUrl);
+        Assert.Equal(string.Empty, config.OpenRouterApiKey);
+        Assert.True(config.InstallDeepSeekHarness);
+        Assert.Equal("@deepseek-ai/dsh", config.DeepSeekHarnessPackage);
+        Assert.Equal("web", config.DeepSeekHarnessProfile);
 
         Assert.Equal("thinkingmachines/inkling-2-small:floor", config.DefaultOpusModel);
-        Assert.Equal("deepseek/deepseek-v4.1-flash-1214", config.DefaultSonnetModel);
-        Assert.Equal("deepseek/deepseek-v4.1-flash-1214", config.DefaultHaikuModel);
-        Assert.Equal("deepseek/deepseek-v4.1-flash-1214", config.SubagentModel);
+        Assert.Equal("deepseek/deepseek-v4.1-flash-1214:floor", config.DefaultSonnetModel);
+        Assert.Equal("deepseek/deepseek-v4.1-flash-1214:floor", config.DefaultHaikuModel);
+        Assert.Equal("deepseek/deepseek-v4.1-flash-1214:floor", config.SubagentModel);
         Assert.True(config.DisableUnknownModelWindowEnforcement);
 
         Assert.Equal("opus", config.PrimaryModel);
@@ -70,6 +75,8 @@ public sealed class ConfigLoaderTests
                 <add key="AnthropicBaseUrl" value="https://proxy.example.internal" />
                 <add key="AnthropicAuthToken" value="dummy-auth-token-000111222" />
                 <add key="ApiTimeoutMs" value="120000" />
+                <add key="OpenRouterBaseUrl" value="https://openrouter.example/v1" />
+                <add key="OpenRouterApiKey" value="sk-or-custom-config-key" />
                 <add key="DefaultOpusModel" value="custom-opus-v2" />
                 <add key="DefaultSonnetModel" value="custom-sonnet-v2" />
                 <add key="DefaultHaikuModel" value="custom-haiku-v2" />
@@ -86,6 +93,9 @@ public sealed class ConfigLoaderTests
                 <add key="InstallWindowsTerminal" value="false" />
                 <add key="InstallVSCode" value="false" />
                 <add key="InstallClaudeCode" value="false" />
+                <add key="InstallDeepSeekHarness" value="false" />
+                <add key="DeepSeekHarnessPackage" value="@deepseek-ai/dsh-next" />
+                <add key="DeepSeekHarnessProfile" value="headless" />
                 <add key="InstallAndUpdatePlugins" value="false" />
                 <add key="InstallUserRules" value="false" />
                 <add key="ConfigureTerminalAndPwshProfile" value="false" />
@@ -103,6 +113,8 @@ public sealed class ConfigLoaderTests
         Assert.Equal("https://proxy.example.internal", config.AnthropicBaseUrl);
         Assert.Equal("dummy-auth-token-000111222", config.AnthropicAuthToken);
         Assert.Equal(120_000, config.ApiTimeoutMs);
+        Assert.Equal("https://openrouter.example/v1", config.OpenRouterBaseUrl);
+        Assert.Equal("sk-or-custom-config-key", config.OpenRouterApiKey);
 
         Assert.Equal("custom-opus-v2", config.DefaultOpusModel);
         Assert.Equal("custom-sonnet-v2", config.DefaultSonnetModel);
@@ -125,6 +137,9 @@ public sealed class ConfigLoaderTests
         Assert.False(config.InstallWindowsTerminal);
         Assert.False(config.InstallVSCode);
         Assert.False(config.InstallClaudeCode);
+        Assert.False(config.InstallDeepSeekHarness);
+        Assert.Equal("@deepseek-ai/dsh-next", config.DeepSeekHarnessPackage);
+        Assert.Equal("headless", config.DeepSeekHarnessProfile);
         Assert.False(config.InstallAndUpdatePlugins);
         Assert.False(config.InstallUserRules);
         Assert.False(config.ConfigureTerminalAndPwshProfile);
@@ -246,6 +261,8 @@ public sealed class ConfigLoaderTests
             "--config", exeConfigPath,
             "--api-key", "cli-override-token-9999",
             "--base-url", "https://from-cli.example.com",
+            "--openrouter-api-key", "cli-openrouter-key-5555",
+            "--openrouter-base-url=https://openrouter.cli.example/v1",
             "--opus-model", "cli-opus",
             "--sonnet-model=cli-sonnet",
             "--haiku-model", "cli-haiku",
@@ -264,6 +281,8 @@ public sealed class ConfigLoaderTests
         Assert.Null(config.ConfigLoadWarning);
         Assert.Equal("cli-override-token-9999", config.AnthropicAuthToken);
         Assert.Equal("https://from-cli.example.com", config.AnthropicBaseUrl);
+        Assert.Equal("cli-openrouter-key-5555", config.OpenRouterApiKey);
+        Assert.Equal("https://openrouter.cli.example/v1", config.OpenRouterBaseUrl);
         Assert.Equal("cli-opus", config.DefaultOpusModel);
         Assert.Equal("cli-sonnet", config.DefaultSonnetModel);
         Assert.Equal("cli-haiku", config.DefaultHaikuModel);
@@ -276,6 +295,22 @@ public sealed class ConfigLoaderTests
         Assert.True(config.InstallUbuntuWsl);
         Assert.Equal("Ubuntu-24.04", config.WslDistroName);
         Assert.Equal(generatedTarget, config.GenerateConfigPath);
+    }
+
+    [Fact]
+    public void Load_DeepSeekHarnessCliFlags_DisableOrSelectOnlyDeepSeekHarness()
+    {
+        using var temp = new TempDirectoryScope();
+        string configPath = temp.GetPath("ClaudeCodeInstaller.exe.config");
+        ConfigLoader.WriteDefaultConfigTemplate(configPath);
+
+        InstallerConfig skipped = ConfigLoader.Load(["--config", configPath, "--skip-deepseek-harness"]);
+        Assert.False(skipped.InstallDeepSeekHarness);
+        Assert.False(skipped.OnlyDeepSeekHarness);
+
+        InstallerConfig only = ConfigLoader.Load(["--config", configPath, "--only-deepseek-harness"]);
+        Assert.True(only.OnlyDeepSeekHarness);
+        Assert.True(only.InstallDeepSeekHarness);
     }
 
     [Fact]
@@ -295,6 +330,11 @@ public sealed class ConfigLoaderTests
         Assert.Null(reloaded.ConfigLoadWarning);
         Assert.Equal(DefaultValues.AnthropicBaseUrl, reloaded.AnthropicBaseUrl);
         Assert.Equal(string.Empty, reloaded.AnthropicAuthToken);
+        Assert.Equal(DefaultValues.OpenRouterBaseUrl, reloaded.OpenRouterBaseUrl);
+        Assert.Equal(string.Empty, reloaded.OpenRouterApiKey);
+        Assert.True(reloaded.InstallDeepSeekHarness);
+        Assert.Equal(DefaultValues.DeepSeekHarnessPackage, reloaded.DeepSeekHarnessPackage);
+        Assert.Equal(DefaultValues.DeepSeekHarnessProfile, reloaded.DeepSeekHarnessProfile);
         Assert.Equal(DefaultValues.DefaultOpusModel, reloaded.DefaultOpusModel);
         Assert.Equal(DefaultValues.DefaultSonnetModel, reloaded.DefaultSonnetModel);
         Assert.Equal(DefaultValues.DefaultHaikuModel, reloaded.DefaultHaikuModel);
