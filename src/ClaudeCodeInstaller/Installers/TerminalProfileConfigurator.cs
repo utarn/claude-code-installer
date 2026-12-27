@@ -148,28 +148,84 @@ public sealed partial class TerminalProfileConfigurator
     /// </summary>
     public bool ConfigureWindowsTerminalDefaultProfile(bool dryRun = false)
     {
-        string[] candidatePaths =
-        [
-            StoreWindowsTerminalSettingsPath,
-            UnpackagedWindowsTerminalSettingsPath
-        ];
-
         bool anyChanged = false;
 
-        foreach (string settingsPath in candidatePaths)
+        string storeSettingsPath = StoreWindowsTerminalSettingsPath;
+        if (File.Exists(storeSettingsPath))
         {
-            if (!File.Exists(settingsPath))
-            {
-                continue;
-            }
-
-            if (TryUpdateSingleTerminalSettingsFile(settingsPath, dryRun))
+            if (TryUpdateSingleTerminalSettingsFile(storeSettingsPath, dryRun))
             {
                 anyChanged = true;
             }
         }
+        else if (IsStoreWindowsTerminalPresent() &&
+                 CreateDefaultTerminalSettingsFile(storeSettingsPath, dryRun))
+        {
+            anyChanged = true;
+        }
+
+        string unpackagedSettingsPath = UnpackagedWindowsTerminalSettingsPath;
+        if (File.Exists(unpackagedSettingsPath))
+        {
+            if (TryUpdateSingleTerminalSettingsFile(unpackagedSettingsPath, dryRun))
+            {
+                anyChanged = true;
+            }
+        }
+        else if (Directory.Exists(Path.GetDirectoryName(unpackagedSettingsPath)) &&
+                 CreateDefaultTerminalSettingsFile(unpackagedSettingsPath, dryRun))
+        {
+            anyChanged = true;
+        }
 
         return anyChanged;
+    }
+
+    private bool IsStoreWindowsTerminalPresent()
+    {
+        string? packageRoot = Path.GetDirectoryName(Path.GetDirectoryName(StoreWindowsTerminalSettingsPath));
+        if (!string.IsNullOrWhiteSpace(packageRoot) && Directory.Exists(packageRoot))
+        {
+            return true;
+        }
+
+        string wtAliasPath = Path.Combine(_localAppDataDir, "Microsoft", "WindowsApps", "wt.exe");
+        return File.Exists(wtAliasPath);
+    }
+
+    private static bool CreateDefaultTerminalSettingsFile(string settingsPath, bool dryRun)
+    {
+        if (dryRun)
+        {
+            return true;
+        }
+
+        string? settingsDir = Path.GetDirectoryName(settingsPath);
+        if (!string.IsNullOrWhiteSpace(settingsDir))
+        {
+            Directory.CreateDirectory(settingsDir);
+        }
+
+        var root = new JsonObject
+        {
+            ["defaultProfile"] = BuiltInPowerShellCoreGuid,
+            ["profiles"] = new JsonObject
+            {
+                ["defaults"] = new JsonObject
+                {
+                    ["font"] = new JsonObject
+                    {
+                        ["face"] = NerdFontFace
+                    }
+                },
+                ["list"] = new JsonArray()
+            }
+        };
+
+        string json = root.ToJsonString(FormattedJsonSerializerOptions) + Environment.NewLine;
+        File.WriteAllText(settingsPath, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        ConsoleUi.WriteInfo($"Created Windows Terminal settings at '{settingsPath}' with PowerShell 7 as default profile.");
+        return true;
     }
 
     /// <summary>
@@ -260,7 +316,9 @@ public sealed partial class TerminalProfileConfigurator
         string? pwshGuid = FindPowerShell7ProfileGuid(root);
         if (string.IsNullOrWhiteSpace(pwshGuid))
         {
-            return false;
+            // Windows Terminal generates the built-in PowerShell Core profile dynamically,
+            // so its GUID is valid even when it is not listed in profiles.list.
+            pwshGuid = BuiltInPowerShellCoreGuid;
         }
 
         bool changed = false;

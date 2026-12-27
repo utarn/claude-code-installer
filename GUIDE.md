@@ -11,24 +11,31 @@
 - API key ของ Anthropic-compatible endpoint และ (ถ้าใช้ DeepSeek Harness) OpenRouter API key (ถามแบบโต้ตอบระหว่างติดตั้ง หรือส่งผ่าน `--api-key` / `--openrouter-api-key`)
 - ตัวเลือก: ติดตั้ง `gh` (GitHub CLI) และรัน `gh auth login` หาก repository เป็นแบบ private
 
-> หมายเหตุ: ขณะนี้ repository `utarn/claude-code-installer` เป็น **private** ดังนั้นคำสั่งที่ดึงจาก GitHub แบบไม่ยืนยันตัวตนจะได้ HTTP 404 ให้ใช้คำสั่งเวอร์ชัน `gh` ด้านล่าง หรือทำให้ repository เป็น public ก่อน
+> หมายเหตุ: repository `utarn/claude-code-installer` เป็น **public** จึงใช้คำสั่งดึงไฟล์จาก GitHub แบบไม่ยืนยันตัวตนได้ทันที
 
 ---
 
 ## ติดตั้งแบบบรรทัดเดียวจาก GitHub (ออนไลน์)
 
-### 1) ติดตั้ง Claude Code และตั้งค่าทุกอย่าง (`ClaudeCodeInstaller.exe`)
+### 1) ติดตั้ง Claude Code และตั้งค่าทุกอย่าง (`install.ps1` → `ClaudeCodeInstaller.exe`)
 
-ดึงไฟล์จาก GitHub Release ล่าสุดแล้วรันทันที (ใช้ได้เมื่อ repository เป็น public):
+สคริปต์ `install.ps1` จะดาวน์โหลด `ClaudeCodeInstaller.exe` และ `ClaudeCodeInstaller.exe.config` เวอร์ชันล่าสุดจาก GitHub Release ตรวจสอบ SHA-256 แล้วรันตัวติดตั้งให้ทันที:
 
 ```powershell
-irm https://github.com/utarn/claude-code-installer/releases/latest/download/ClaudeCodeInstaller.exe -OutFile "$env:TEMP\ClaudeCodeInstaller.exe"; irm https://github.com/utarn/claude-code-installer/releases/latest/download/ClaudeCodeInstaller.exe.config -OutFile "$env:TEMP\ClaudeCodeInstaller.exe.config"; & "$env:TEMP\ClaudeCodeInstaller.exe"
+irm https://raw.githubusercontent.com/utarn/claude-code-installer/main/install.ps1 | iex
 ```
 
-สำหรับ repository แบบ private (ต้องติดตั้ง `gh` และ `gh auth login` แล้ว):
+ส่งอาร์กิวเมนต์ให้ตัวติดตั้งผ่าน one-liner:
 
 ```powershell
-$d="$env:TEMP\cci"; New-Item -ItemType Directory -Force $d | Out-Null; gh release download -R utarn/claude-code-installer -p ClaudeCodeInstaller.exe -p ClaudeCodeInstaller.exe.config -D $d --clobber; & "$d\ClaudeCodeInstaller.exe"
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/utarn/claude-code-installer/main/install.ps1))) --unattended
+```
+
+หรือดาวน์โหลดสคริปต์เก็บไว้แล้วรัน:
+
+```powershell
+irm https://raw.githubusercontent.com/utarn/claude-code-installer/main/install.ps1 -OutFile .\install.ps1
+.\install.ps1
 ```
 
 ### 2) ติดตั้งเฉพาะ Windows Developer Toolchain (`install-windows-toolchain.ps1`)

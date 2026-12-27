@@ -1468,15 +1468,52 @@ function Invoke-ShellCustomization {
     }
 
     $face = 'CaskaydiaCove NF'
-    $wtPaths = @(
-        (Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json'),
-        (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows Terminal\settings.json')
-    )
+    $pwshGuid = '{574e775e-4f2a-5b96-ac1e-a2962a402336}'
+    $wtStoreSettingsPath = Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json'
+    $wtUnpackagedSettingsPath = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows Terminal\settings.json'
+    $wtPaths = @($wtStoreSettingsPath, $wtUnpackagedSettingsPath)
     foreach ($wtPath in $wtPaths) {
-        if (-not (Test-Path -LiteralPath $wtPath)) { continue }
+        if (-not (Test-Path -LiteralPath $wtPath)) {
+            $storePackageRoot = Split-Path -Parent (Split-Path -Parent $wtStoreSettingsPath)
+            $wtInstalled = if ($wtPath -eq $wtStoreSettingsPath) {
+                (Test-Path -LiteralPath $storePackageRoot) -or (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\wt.exe'))
+            } else {
+                Test-Path -LiteralPath (Split-Path -Parent $wtPath)
+            }
+            if (-not $wtInstalled) { continue }
+            if ($DryRun) {
+                Write-Dry ("Would create Windows Terminal settings at " + $wtPath + " with PowerShell 7 as default profile")
+                continue
+            }
+            try {
+                Ensure-Directory (Split-Path -Parent $wtPath)
+                $minimal = [ordered]@{
+                    defaultProfile = $pwshGuid
+                    profiles = [ordered]@{
+                        defaults = [ordered]@{ font = [ordered]@{ face = $face } }
+                        list = @()
+                    }
+                }
+                [IO.File]::WriteAllText($wtPath, ($minimal | ConvertTo-Json -Depth 10), (New-Object System.Text.UTF8Encoding($false)))
+                Write-Done ("Created Windows Terminal settings with PowerShell 7 as default profile: " + $wtPath)
+            } catch { Write-Warn ("Windows Terminal settings creation failed: " + $_.Exception.Message) }
+            continue
+        }
         try {
             $wt = Get-Content -LiteralPath $wtPath -Raw | ConvertFrom-Json
             $changed = $false
+            $targetGuid = $pwshGuid
+            if ($wt.profiles -and $wt.profiles.list) {
+                foreach ($pr in $wt.profiles.list) {
+                    if ($pr.hidden -eq $true) { continue }
+                    $isPwsh = ($pr.source -eq 'Windows.Terminal.PowershellCore') -or ($pr.commandline -match 'pwsh') -or ($pr.guid -eq $pwshGuid)
+                    if ($isPwsh -and $pr.guid) { $targetGuid = $pr.guid; break }
+                }
+            }
+            if ($wt.defaultProfile -ne $targetGuid) {
+                $wt | Add-Member -NotePropertyName defaultProfile -NotePropertyValue $targetGuid -Force
+                $changed = $true
+            }
             if ($wt.profiles -and $wt.profiles.defaults) {
                 if (-not $wt.profiles.defaults.font) { $wt.profiles.defaults | Add-Member -NotePropertyName font -NotePropertyValue ([pscustomobject]@{}) -Force }
                 if ($wt.profiles.defaults.font.face -ne $face) { $wt.profiles.defaults.font | Add-Member -NotePropertyName face -NotePropertyValue $face -Force; $changed = $true }
@@ -1491,8 +1528,8 @@ function Invoke-ShellCustomization {
                 }
             }
             if ($changed) {
-                if ($DryRun) { Write-Dry ("Would set Windows Terminal font face to $face in " + $wtPath) }
-                else { $wt | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $wtPath -Encoding UTF8; Write-Done ("Set Windows Terminal font face to $face in " + $wtPath) }
+                if ($DryRun) { Write-Dry ("Would configure Windows Terminal default profile (PowerShell 7) and font face $face in " + $wtPath) }
+                else { $wt | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $wtPath -Encoding UTF8; Write-Done ("Configured Windows Terminal default profile (PowerShell 7) and font face $face in " + $wtPath) }
             }
         } catch { Write-Warn ("Windows Terminal settings update failed: " + $_.Exception.Message) }
     }

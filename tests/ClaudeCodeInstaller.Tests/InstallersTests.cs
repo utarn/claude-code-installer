@@ -314,6 +314,53 @@ public sealed class InstallersTests
     }
 
     [Fact]
+    public async Task TerminalProfileConfigurator_CreatesWindowsTerminalSettingsWhenMissingAndFallsBackToBuiltInPowerShell7Guid()
+    {
+        using var temp = new TempDirectoryScope();
+        var configurator = new TerminalProfileConfigurator(temp.LocalAppDataPath, temp.DocumentsPath);
+
+        string wtAliasPath = Path.Combine(temp.LocalAppDataPath, "Microsoft", "WindowsApps", "wt.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(wtAliasPath)!);
+        File.WriteAllBytes(wtAliasPath, [0]);
+
+        var config = new InstallerConfig();
+        InstallStepResult result = await configurator.ConfigureAsync(config);
+        Assert.Equal(InstallStatus.Installed, result.Status);
+
+        string settingsPath = configurator.StoreWindowsTerminalSettingsPath;
+        Assert.True(File.Exists(settingsPath));
+        JsonObject created = JsonNode.Parse(File.ReadAllText(settingsPath, Encoding.UTF8))!.AsObject();
+        Assert.Equal(
+            TerminalProfileConfigurator.BuiltInPowerShellCoreGuid,
+            created["defaultProfile"]?.GetValue<string>());
+        Assert.Equal(
+            TerminalProfileConfigurator.NerdFontFace,
+            created["profiles"]?["defaults"]?["font"]?["face"]?.GetValue<string>());
+
+        // Existing settings without a listed PowerShell 7 profile still get the built-in PS7 GUID.
+        string unpackagedPath = configurator.UnpackagedWindowsTerminalSettingsPath;
+        Directory.CreateDirectory(Path.GetDirectoryName(unpackagedPath)!);
+        File.WriteAllText(unpackagedPath, """
+            {
+              "defaultProfile": "{61c54bbd-c2c6-5271-96e7-009a87ff44bf}",
+              "profiles": {
+                "defaults": {},
+                "list": [
+                  { "guid": "{61c54bbd-c2c6-5271-96e7-009a87ff44bf}", "name": "Windows PowerShell" }
+                ]
+              }
+            }
+            """, Encoding.UTF8);
+
+        InstallStepResult secondResult = await configurator.ConfigureAsync(config);
+        Assert.Equal(InstallStatus.Installed, secondResult.Status);
+        JsonObject updated = JsonNode.Parse(File.ReadAllText(unpackagedPath, Encoding.UTF8))!.AsObject();
+        Assert.Equal(
+            TerminalProfileConfigurator.BuiltInPowerShellCoreGuid,
+            updated["defaultProfile"]?.GetValue<string>());
+    }
+
+    [Fact]
     public async Task ClaudeCliInstaller_WhenMissing_InstallsViaPowerShellOrFallbackChainInTempProfile()
     {
         using var temp = new TempDirectoryScope();
